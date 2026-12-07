@@ -1,0 +1,65 @@
+name: agentcop
+description: Lint AI agent instructions (CLAUDE.md, AGENTS.md, skills, subagents, Cursor rules) and show findings on pull requests.
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  path:
+    description: Folder to lint.
+    default: .
+  version:
+    description: agentcop version from npm.
+    default: latest
+  min-score:
+    description: Fail when context health is below this score (0-100). Empty means no limit.
+    default: ''
+  max-warnings:
+    description: Fail when there are more warnings than this. Empty means no limit.
+    default: ''
+  sarif:
+    description: Upload SARIF so findings appear in code scanning and inline on pull requests. Needs `security-events write` permission.
+    default: 'true'
+
+outputs:
+  score:
+    description: Context health score (0-100).
+    value: ${{ steps.lint.outputs.score }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+
+    - id: lint
+      shell: bash
+      env:
+        AC_PATH: ${{ inputs.path }}
+        AC_VERSION: ${{ inputs.version }}
+        AC_MIN_SCORE: ${{ inputs.min-score }}
+        AC_MAX_WARNINGS: ${{ inputs.max-warnings }}
+        FORCE_COLOR: '1'
+      run: |
+        args=("$AC_PATH")
+        [ -n "$AC_MIN_SCORE" ] && args+=(--min-score "$AC_MIN_SCORE")
+        [ -n "$AC_MAX_WARNINGS" ] && args+=(--max-warnings "$AC_MAX_WARNINGS")
+        status=0
+        npx --yes "agentcop@$AC_VERSION" "${args[@]}" || status=$?
+        npx --yes "agentcop@$AC_VERSION" "$AC_PATH" -f sarif -o agentcop.sarif || true
+        score=$(npx --yes "agentcop@$AC_VERSION" "$AC_PATH" -f json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).score))")
+        echo "score=$score" >> "$GITHUB_OUTPUT"
+        echo "status=$status" >> "$GITHUB_OUTPUT"
+
+    - if: inputs.sarif == 'true' && always()
+      uses: github/codeql-action/upload-sarif@v3
+      continue-on-error: true
+      with:
+        sarif_file: agentcop.sarif
+        category: agentcop
+
+    - shell: bash
+      env:
+        STATUS: ${{ steps.lint.outputs.status }}
+      run: exit "$STATUS"

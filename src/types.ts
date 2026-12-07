@@ -1,0 +1,125 @@
+export type Severity = 'error' | 'warn' | 'info';
+
+/**
+ * What an agent file is, which decides how it is loaded and which rules apply.
+ * - instructions: CLAUDE.md, AGENTS.md, GEMINI.md, copilot-instructions.md, .cursorrules, .windsurfrules
+ * - skill: SKILL.md (Claude Code / Agent Skills)
+ * - agent: subagent definitions (.claude/agents/*.md)
+ * - command: slash commands (.claude/commands/*.md)
+ * - rule: Claude Code rules (.claude/rules/*.md)
+ * - cursor-rule: Cursor project rules (.cursor/rules/*.mdc)
+ */
+export type FileKind = 'instructions' | 'skill' | 'agent' | 'command' | 'rule' | 'cursor-rule';
+
+export type Category = 'structure' | 'triggering' | 'budget' | 'stale' | 'consistency' | 'style' | 'safety';
+
+export interface Frontmatter {
+  /** Parsed mapping, or null when the YAML is invalid or not a mapping. */
+  data: Record<string, unknown> | null;
+  /** 1-based line of the opening `---`. */
+  startLine: number;
+  /** 1-based line of the closing `---`, or -1 when it is never closed. */
+  endLine: number;
+  /** 1-based line of each top-level key. */
+  keyLines: Record<string, number>;
+  /** recovered: strict YAML failed but a line-by-line reading found fields (then `data` holds them). */
+  error?: { message: string; line: number; recovered?: boolean };
+}
+
+export interface AgentFile {
+  /** Path relative to the project root, with forward slashes. */
+  path: string;
+  absPath: string;
+  kind: FileKind;
+  text: string;
+  lines: string[];
+  /** Character offset of the start of each line. */
+  lineOffsets: number[];
+  frontmatter: Frontmatter | null;
+  /** 1-based line where the markdown body starts (after frontmatter). */
+  bodyStartLine: number;
+  /** The markdown body without frontmatter. */
+  body: string;
+  /** True for lines inside fenced code blocks or frontmatter. Index 0 is line 1. */
+  isCode: boolean[];
+  /** Loaded into every session, so it costs tokens on every request. */
+  alwaysLoaded: boolean;
+}
+
+export interface Project {
+  root: string;
+  files: AgentFile[];
+  /** True if a path (relative to root, or absolute) exists on disk. */
+  exists(path: string): boolean;
+  /** Read a file relative to root; undefined if missing. */
+  read(path: string): string | undefined;
+  /** Scripts of the package.json nearest to `fromDir` (relative to root), within the root. */
+  scriptsFor(fromDir: string): Record<string, string> | null;
+  /** Targets of a root Makefile, or null if there is none. */
+  makeTargets: Set<string> | null;
+  packageManager: PackageManager | null;
+}
+
+export type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun';
+
+export interface Fix {
+  /** Character offsets into the file's text. */
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface Finding {
+  ruleId: string;
+  severity: Severity;
+  message: string;
+  file: string;
+  line: number;
+  column: number;
+  fix?: Fix;
+}
+
+export type ReportInput = Omit<Finding, 'ruleId' | 'severity' | 'column'> & { column?: number; severity?: Severity };
+
+export interface RuleContext {
+  project: Project;
+  options: Record<string, unknown>;
+  report(finding: ReportInput): void;
+}
+
+export interface RuleMeta {
+  id: string;
+  category: Category;
+  severity: Severity;
+  /** One line, shown in --list-rules and the docs index. */
+  description: string;
+  /** Why it matters and how to fix it; markdown, used in docs/rules.md. */
+  rationale: string;
+  fixable?: boolean;
+  /** Default option values; users override them in config. */
+  defaults?: Record<string, unknown>;
+  /** Example that triggers the rule, for the docs. */
+  example?: string;
+}
+
+export interface Rule {
+  meta: RuleMeta;
+  check(ctx: RuleContext): void;
+}
+
+export type RuleSetting = 'off' | Severity | [Severity | 'off', Record<string, unknown>?];
+
+export interface Config {
+  rules?: Record<string, RuleSetting>;
+  /** Glob patterns (relative to root) of files and folders to skip. */
+  ignore?: string[];
+}
+
+export interface LintResult {
+  root: string;
+  files: AgentFile[];
+  findings: Finding[];
+  score: number;
+  alwaysLoadedTokens: number;
+  fixed: number;
+}

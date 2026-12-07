@@ -1,0 +1,9 @@
+{
+  "name": "clean-repo",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "test": "vitest run",
+    "lint": "eslint ."
+  }
+}

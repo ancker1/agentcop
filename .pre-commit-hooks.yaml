@@ -1,0 +1,6 @@
+- id: agentcop
+  name: agentcop
+  description: Lint AI agent instructions (CLAUDE.md, AGENTS.md, skills, subagents, Cursor rules).
+  entry: agentcop
+  language: node
+  files: '(^|/)(CLAUDE(\.local)?\.md|AGENTS\.md|GEMINI\.md|SKILL\.md|\.cursorrules|\.windsurfrules|copilot-instructions\.md)$|(^|/)\.claude/.+\.md$|(^|/)\.cursor/rules/.+\.mdc?$|\.instructions\.md$'

@@ -1,0 +1,65 @@
+{
+  "name": "agentcop",
+  "version": "0.1.0",
+  "description": "Lint your AI agent instructions: CLAUDE.md, AGENTS.md, skills, subagents and Cursor rules. Catches bloat, contradictions, stale references and badly triggered skills.",
+  "type": "module",
+  "bin": {
+    "agentcop": "dist/cli.js"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepare": "npm run build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "docs": "node scripts/gen-docs.ts",
+    "lint:self": "node src/cli.ts examples/messy-repo",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "keywords": [
+    "lint",
+    "linter",
+    "claude",
+    "claude-code",
+    "agents.md",
+    "claude.md",
+    "cursor",
+    "skills",
+    "prompt",
+    "llm",
+    "ai-agents",
+    "context-engineering"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/ancker1/agentcop#readme",
+  "bugs": "https://github.com/ancker1/agentcop/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ancker1/agentcop.git"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
