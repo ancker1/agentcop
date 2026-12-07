@@ -3,7 +3,7 @@ import { alwaysLoadedBudget, duplicateContent, fileTokenBudget } from './budget.
 import { conflictingDirectives } from './consistency.ts';
 import { dangerousInstruction, secret } from './safety.ts';
 import { brokenImport, brokenLink, brokenPathReference, packageManagerMismatch, unknownScript } from './stale.ts';
-import { emptyFile, frontmatterSyntax, requiredFields, skillName, unknownFrontmatterField } from './structure.ts';
+import { emptyFile, frontmatterSyntax, invalidFieldValue, requiredFields, skillName, unknownFrontmatterField, unknownTool } from './structure.ts';
 import { emphasisOveruse, vagueInstruction } from './style.ts';
 import { cursorRuleActivation, descriptionTrigger, overlappingDescriptions, skillDescription } from './triggering.ts';
 
@@ -11,6 +11,8 @@ export const rules: Rule[] = [
   frontmatterSyntax,
   unknownFrontmatterField,
   requiredFields,
+  unknownTool,
+  invalidFieldValue,
   skillName,
   emptyFile,
   skillDescription,

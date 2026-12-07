@@ -29,7 +29,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@v4
+    - uses: actions/setup-node@v7
       with:
         node-version: 22
 
@@ -47,13 +47,15 @@ runs:
         [ -n "$AC_MAX_WARNINGS" ] && args+=(--max-warnings "$AC_MAX_WARNINGS")
         status=0
         npx --yes "agentcop@$AC_VERSION" "${args[@]}" || status=$?
-        npx --yes "agentcop@$AC_VERSION" "$AC_PATH" -f sarif -o agentcop.sarif || true
-        score=$(npx --yes "agentcop@$AC_VERSION" "$AC_PATH" -f json | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).score))")
-        echo "score=$score" >> "$GITHUB_OUTPUT"
         echo "status=$status" >> "$GITHUB_OUTPUT"
+        # Both commands exit 1 when there are errors; the step runs with `bash -e`, so ignore that here.
+        npx --yes "agentcop@$AC_VERSION" "$AC_PATH" -f sarif -o agentcop.sarif || true
+        npx --yes "agentcop@$AC_VERSION" "$AC_PATH" -f json -o "$RUNNER_TEMP/agentcop.json" || true
+        score=$(node -e "console.log(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).score)" "$RUNNER_TEMP/agentcop.json" || true)
+        echo "score=$score" >> "$GITHUB_OUTPUT"
 
     - if: inputs.sarif == 'true' && always()
-      uses: github/codeql-action/upload-sarif@v3
+      uses: github/codeql-action/upload-sarif@v4
       continue-on-error: true
       with:
         sarif_file: agentcop.sarif

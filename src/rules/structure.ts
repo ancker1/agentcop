@@ -1,7 +1,7 @@
 import { dirName } from '../project.ts';
 import { frontLine, frontString, offsetOf } from '../parse.ts';
 import { closest } from '../text.ts';
-import type { FileKind, Rule } from '../types.ts';
+import type { AgentFile, FileKind, Fix, Rule } from '../types.ts';
 
 const SKILL_FIELDS = [
   'name', 'description', 'when_to_use', 'argument-hint', 'arguments', 'disable-model-invocation', 'user-invocable',
@@ -139,7 +139,8 @@ export const skillName: Rule = {
       const line = frontLine(f, 'name');
       const folder = dirName(f);
       const lineText = f.lines[line - 1]!;
-      const valueAt = lineText.indexOf(name);
+      // Search after the colon, or a short name like `n` would match inside the `name` key.
+      const valueAt = lineText.indexOf(name, lineText.indexOf(':') + 1);
       const fix =
         NAME_RE.test(folder) && folder.length <= 64 && valueAt >= 0
           ? { start: offsetOf(f, line, valueAt + 1), end: offsetOf(f, line, valueAt + 1) + name.length, text: folder }
@@ -185,6 +186,198 @@ export const emptyFile: Rule = {
     for (const f of project.files) {
       const content = f.body.replace(/<!--[\s\S]*?-->/g, '').trim();
       if (content === '') report({ file: f.path, line: 1, message: `This ${KIND_LABEL[f.kind]} file has no content.` });
+    }
+  },
+};
+
+/** Claude Code's built-in tools (code.claude.com/docs/en/tools-reference). */
+export const BUILTIN_TOOLS = [
+  'Agent', 'Artifact', 'AskUserQuestion', 'Bash', 'CronCreate', 'CronDelete', 'CronList', 'Edit', 'EndConversation', 'EnterPlanMode',
+  'EnterWorktree', 'ExitPlanMode', 'ExitWorktree', 'Glob', 'Grep', 'LSP', 'ListAgents', 'ListMcpResourcesTool', 'ListPlugins', 'ListSkills',
+  'Monitor', 'NotebookEdit', 'PowerShell', 'PushNotification', 'REPL', 'ReadMcpResourceTool', 'Read', 'RemoteTrigger', 'ScheduleWakeup',
+  'SearchPlugins', 'SearchSkills', 'SendMessage', 'SendUserFile', 'Skill', 'SuggestPluginInstall', 'SuggestSkills', 'TaskCreate', 'TaskGet',
+  'TaskList', 'TaskOutput', 'TaskStop', 'TaskUpdate', 'TodoWrite', 'ToolSearch', 'WaitForMcpServers', 'WebFetch', 'WebSearch', 'Workflow', 'Write',
+];
+
+/** Earlier names that permission rules and the tools fields still accept. */
+const LEGACY_TOOLS = ['Task', 'KillShell', 'KillBash', 'MultiEdit', 'LS', 'NotebookRead', 'BashOutput'];
+
+const KNOWN_TOOLS = new Set([...BUILTIN_TOOLS, ...LEGACY_TOOLS]);
+const TOOL_FIELDS: Partial<Record<FileKind, string[]>> = {
+  skill: ['allowed-tools', 'disallowed-tools'],
+  command: ['allowed-tools', 'disallowed-tools'],
+  agent: ['tools', 'disallowedTools'],
+};
+
+/** Split `Bash(git add:*), Read Grep` into entries, keeping spaces and commas inside parentheses. */
+export function splitTools(value: string): string[] {
+  const out: string[] = [];
+  let cur = '';
+  let depth = 0;
+  for (const ch of value) {
+    if (ch === '(') depth++;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    if (depth === 0 && (ch === ',' || /\s/.test(ch))) {
+      if (cur) out.push(cur);
+      cur = '';
+    } else cur += ch;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/**
+ * Find `word` in the frontmatter, starting at the field's line, for the finding's line and fix.
+ * Matches inside parentheses are skipped: in `WebFetch(domain:read.dev), read` the entry is the second `read`.
+ */
+function locate(f: AgentFile, fromLine: number, word: string): { line: number; col: number } | null {
+  const fm = f.frontmatter;
+  if (!fm) return null;
+  const re = new RegExp(`(?<![\\w-])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w.-])`, 'g');
+  for (let l = fromLine; l < fm.endLine; l++) {
+    const text = f.lines[l - 1] ?? '';
+    for (const m of text.matchAll(re)) {
+      const before = text.slice(0, m.index);
+      if ((before.match(/\(/g)?.length ?? 0) === (before.match(/\)/g)?.length ?? 0)) return { line: l, col: m.index + 1 };
+    }
+  }
+  return null;
+}
+
+function replaceAt(f: AgentFile, at: { line: number; col: number }, from: string, to: string): Fix {
+  const start = offsetOf(f, at.line, at.col);
+  return { start, end: start + from.length, text: to };
+}
+
+export const unknownTool: Rule = {
+  meta: {
+    id: 'unknown-tool',
+    category: 'structure',
+    severity: 'warn',
+    fixable: true,
+    description: 'Tool names in `tools`, `allowed-tools` and `disallowedTools` must be spelled exactly.',
+    rationale:
+      'Tool names are case-sensitive and an unrecognized entry is skipped without a warning: `allowed-tools: bash` pre-approves nothing, and `disallowedTools: Write` with a typo denies nothing. A subagent whose `tools` list resolves to no tool fails to launch. Only names that are close to a built-in tool are reported, since MCP and plugin tools have their own names. `--fix` corrects the case.',
+    example: '---\nname: reviewer\ndescription: Reviews diffs. Use after code changes.\ntools: read, Grep, Bassh\n---',
+  },
+  check({ project, report }) {
+    for (const f of project.files) {
+      const fields = TOOL_FIELDS[f.kind];
+      const data = f.frontmatter?.data;
+      if (!fields || !data) continue;
+      for (const field of fields) {
+        const v = data[field];
+        const entries = typeof v === 'string' ? splitTools(v) : Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').flatMap(splitTools) : [];
+        const fieldLine = frontLine(f, field);
+        for (const entry of entries) {
+          const name = entry.replace(/\(.*$/s, '');
+          if (!name || KNOWN_TOOLS.has(name) || name.startsWith('mcp__') || name.includes('*')) continue;
+          const caseMatch = [...KNOWN_TOOLS].find((t) => t.toLowerCase() === name.toLowerCase());
+          const guess = caseMatch ?? closest(name, BUILTIN_TOOLS);
+          if (!guess) continue;
+          const at = locate(f, fieldLine, name);
+          report({
+            file: f.path,
+            line: at?.line ?? fieldLine,
+            column: at?.col,
+            message: caseMatch
+              ? `Tool names are case-sensitive: \`${name}\` matches no tool, so this entry is ignored. Write \`${caseMatch}\`.`
+              : `Unknown tool \`${name}\`; the entry is ignored. Did you mean \`${guess}\`?`,
+            fix: caseMatch && at ? replaceAt(f, at, name, caseMatch) : undefined,
+          });
+        }
+      }
+    }
+  },
+};
+
+const EFFORT = ['low', 'medium', 'high', 'xhigh', 'max'];
+const ENUMS: Partial<Record<FileKind, Record<string, string[]>>> = {
+  skill: { effort: EFFORT, context: ['fork'], shell: ['bash', 'powershell'] },
+  command: { effort: EFFORT, context: ['fork'], shell: ['bash', 'powershell'] },
+  agent: {
+    effort: EFFORT,
+    permissionMode: ['default', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions', 'plan', 'manual'],
+    memory: ['user', 'project', 'local'],
+    isolation: ['worktree'],
+    color: ['red', 'blue', 'green', 'yellow', 'purple', 'orange', 'pink', 'cyan'],
+  },
+};
+const BOOLEANS: Partial<Record<FileKind, string[]>> = {
+  skill: ['disable-model-invocation', 'user-invocable', 'background'],
+  command: ['disable-model-invocation', 'user-invocable', 'background'],
+  agent: ['background'],
+  'cursor-rule': ['alwaysApply'],
+};
+const YAML11_BOOL: Record<string, boolean> = { yes: true, no: false, on: true, off: false, y: true, n: false };
+
+const MODEL_ALIASES = ['sonnet', 'opus', 'haiku', 'fable', 'inherit', 'default', 'opusplan', 'best'];
+const OTHER_VENDOR = /^(gpt-|o[1-9](-|$)|gemini|llama|mistral|mixtral|grok|deepseek|qwen|command-r)/i;
+
+export const invalidFieldValue: Rule = {
+  meta: {
+    id: 'invalid-field-value',
+    category: 'structure',
+    severity: 'warn',
+    fixable: true,
+    description: 'Frontmatter values such as `model`, `effort`, `permissionMode` and booleans must be ones the agent accepts.',
+    rationale:
+      'A value Claude Code does not recognize is dropped: `effort: maximum` leaves the default effort, `permissionMode: acceptAll` leaves the default mode, `model: sonet` falls back to the session model. YAML 1.1 habits like `background: yes` are strings in YAML 1.2, not booleans. `--fix` corrects the case of enum values and turns yes/no into true/false.',
+    example: '---\nname: reviewer\ndescription: Reviews diffs. Use after code changes.\nmodel: sonet\npermissionMode: acceptAll\n---',
+  },
+  check({ project, report }) {
+    for (const f of project.files) {
+      const data = f.frontmatter?.data;
+      if (!data) continue;
+      const fixValue = (key: string, from: string, to: string) => {
+        const at = locate(f, frontLine(f, key), from);
+        return at && at.line === frontLine(f, key) ? replaceAt(f, at, from, to) : undefined;
+      };
+      for (const [key, allowed] of Object.entries(ENUMS[f.kind] ?? {})) {
+        const v = data[key];
+        if (typeof v !== 'string' || allowed.includes(v)) continue;
+        const caseMatch = allowed.find((a) => a.toLowerCase() === v.toLowerCase());
+        const guess = caseMatch ?? closest(v, allowed);
+        report({
+          file: f.path,
+          line: frontLine(f, key),
+          message: `\`${key}: ${v}\` is not a valid value, so it is ignored. Use ${guess ? `\`${guess}\`` : `one of ${allowed.map((a) => `\`${a}\``).join(', ')}`}.`,
+          fix: caseMatch ? fixValue(key, v, caseMatch) : undefined,
+        });
+      }
+      for (const key of BOOLEANS[f.kind] ?? []) {
+        const v = data[key];
+        if (typeof v !== 'string' || v === 'true' || v === 'false') continue;
+        const b = YAML11_BOOL[v.toLowerCase()];
+        report({
+          file: f.path,
+          line: frontLine(f, key),
+          message: `\`${key}: ${v}\` is a string, not a boolean, so it is ignored. Write \`${key}: ${b ?? 'true'}\`${b === undefined ? ' or `false`' : ''}.`,
+          fix: b !== undefined ? fixValue(key, v, String(b)) : undefined,
+        });
+      }
+      const model = data['model'];
+      if ((f.kind === 'agent' || f.kind === 'skill' || f.kind === 'command') && typeof model === 'string') {
+        const base = model.replace(/\[1m\]$/i, '');
+        if (MODEL_ALIASES.includes(base) || /^claude-|anthropic|[:/@]|^arn:/i.test(base)) continue;
+        const caseMatch = MODEL_ALIASES.find((a) => a === base.toLowerCase());
+        const guess = caseMatch ?? closest(base, MODEL_ALIASES);
+        if (guess) {
+          report({
+            file: f.path,
+            line: frontLine(f, 'model'),
+            message: `\`model: ${model}\` is not a model alias Claude Code knows, so it falls back to the default model. Did you mean \`${guess}\`?`,
+            fix: caseMatch ? fixValue('model', base, caseMatch) : undefined,
+          });
+        } else if (OTHER_VENDOR.test(base)) {
+          report({
+            file: f.path,
+            line: frontLine(f, 'model'),
+            severity: 'info',
+            message: `\`model: ${model}\` is not a Claude model. Claude Code accepts \`sonnet\`, \`opus\`, \`haiku\`, \`fable\`, \`inherit\` or a full Claude model ID; other models only work through a gateway that maps them.`,
+          });
+        }
+      }
     }
   },
 };

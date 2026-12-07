@@ -55,9 +55,17 @@ export interface Project {
   read(path: string): string | undefined;
   /** Scripts of the package.json nearest to `fromDir` (relative to root), within the root. */
   scriptsFor(fromDir: string): Record<string, string> | null;
+  /** True if some file or folder in the repo is this path or ends with it (`api/x.ts` matches `src/api/x.ts`). */
+  existsAnywhere(tail: string): boolean;
+  /** True if any package.json in the repo defines this script (the agent may `cd` into that package first). */
+  scriptAnywhere(name: string): boolean;
+  /** True if any package.json in the repo depends on or provides a binary with this name. */
+  binAnywhere(name: string): boolean;
   /** Targets of a root Makefile, or null if there is none. */
   makeTargets: Set<string> | null;
   packageManager: PackageManager | null;
+  /** The package manager of the nearest folder (from `dir` up to the root) that declares one. */
+  packageManagerFor(dir: string): PackageManager | null;
 }
 
 export type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun';

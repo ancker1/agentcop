@@ -1,4 +1,4 @@
-import { relative } from 'node:path';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { rules } from './rules/index.ts';
 import { scoreColor } from './score.ts';
 import { formatTokens, plural } from './text.ts';
@@ -76,6 +76,15 @@ export function formatJson(result: LintResult): string {
   );
 }
 
+/**
+ * Code scanning resolves SARIF paths against the checkout, so when a subfolder is linted the
+ * paths must be relative to the working directory (the repo root in CI), not to that subfolder.
+ */
+function sarifUri(root: string, file: string): string {
+  const rel = relative(process.cwd(), join(root, file)).split(sep).join('/');
+  return rel.startsWith('..') || isAbsolute(rel) ? file : rel;
+}
+
 export function formatSarif(result: LintResult, version: string): string {
   const level = { error: 'error', warn: 'warning', info: 'note' } as const;
   return JSON.stringify(
@@ -103,7 +112,7 @@ export function formatSarif(result: LintResult, version: string): string {
             ruleId: f.ruleId,
             level: level[f.severity],
             message: { text: f.message },
-            locations: [{ physicalLocation: { artifactLocation: { uri: f.file }, region: { startLine: f.line, startColumn: f.column } } }],
+            locations: [{ physicalLocation: { artifactLocation: { uri: sarifUri(result.root, f.file) }, region: { startLine: f.line, startColumn: f.column } } }],
           })),
         },
       ],

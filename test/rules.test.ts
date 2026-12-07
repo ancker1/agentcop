@@ -150,7 +150,7 @@ describe('cursor-rule-activation', () => {
 
 describe('file-token-budget', () => {
   it('flags large files', () => {
-    expect(check('file-token-budget', { 'CLAUDE.md': 'word '.repeat(2500) })[0]!.message).toMatch(/over the 2\.5k budget/);
+    expect(check('file-token-budget', { 'packages/a/CLAUDE.md': 'word '.repeat(2500) })[0]!.message).toMatch(/over the 2\.5k budget/);
   });
   it('flags long skill bodies', () => {
     expect(check('file-token-budget', { 'skills/x/SKILL.md': skill('name: x', 'x\n'.repeat(600)) })[0]!.message).toMatch(/lines/);
@@ -351,5 +351,223 @@ describe('real-world regressions', () => {
       expect.objectContaining({ file: 'skills/x/SKILL.md', message: expect.stringMatching(/Did you mean `allowed-tools`/) }),
       expect.objectContaining({ file: 'skills/x/SKILL.md', severity: 'info' }),
     ]);
+  });
+});
+
+describe('review regressions', () => {
+  const pnpmRepo = { 'package.json': '{"scripts":{"test":"vitest"}}', 'pnpm-lock.yaml': '' };
+
+  it('does not turn `npm install -D x` into an invalid pnpm command', () => {
+    const files = { ...pnpmRepo, 'CLAUDE.md': 'Add deps with `npm install -D vitest`.\n' };
+    expect(check('package-manager-mismatch', files)).toEqual([expect.objectContaining({ fix: undefined })]);
+    expect(fixed('package-manager-mismatch', files, 'CLAUDE.md')).toBe('Add deps with `npm install -D vitest`.\n');
+  });
+
+  it('skips lines that already forbid the other package manager', () => {
+    const files = { ...pnpmRepo, 'CLAUDE.md': 'Use pnpm; never npm install.\nUse `pnpm add` instead of `npm install`.\n' };
+    expect(check('package-manager-mismatch', files)).toEqual([]);
+  });
+
+  it('resolves dot-folder paths from nested files against the repo root', () => {
+    const files = { '.github/workflows/ci.yml': '', '.claude/skills/ci/SKILL.md': skill(`name: ci\n${goodDesc}`, 'Edit `.github/workflows/ci.yml`.') };
+    expect(check('broken-path-reference', files)).toEqual([]);
+  });
+
+  it('does not treat binaries or files as scripts', () => {
+    const files = {
+      'package.json': '{"scripts":{"test":"vitest"},"devDependencies":{"some-cli":"1"}}',
+      'yarn.lock': '',
+      'CLAUDE.md': 'Typecheck with `yarn tsc --noEmit`, run `yarn some-cli`, then `bun run src/index.ts`. Lint with `yarn lnt`.\n',
+    };
+    expect(check('unknown-script', files).map((x) => x.message)).toEqual([expect.stringMatching(/`lnt`/)]);
+  });
+
+  it('only compares directives in files that load together', () => {
+    const files = {
+      'packages/a/CLAUDE.md': 'Always use jest for tests here.\n',
+      'packages/b/CLAUDE.md': 'Never use jest for tests here.\n',
+      '.claude/rules/a.md': '---\npaths: ["a/**"]\n---\nAlways use tabs.\n',
+      '.claude/rules/b.md': '---\npaths: ["b/**"]\n---\nNever use tabs.\n',
+    };
+    expect(check('conflicting-directives', files)).toEqual([]);
+    expect(check('conflicting-directives', { ...files, 'CLAUDE.md': 'Never use jest.\n' })).toHaveLength(1);
+  });
+
+  it('counts SKILL.md lines without the trailing newline', () => {
+    const body = Array.from({ length: 10 }, (_, i) => `Step ${i}.`).join('\n') + '\n';
+    const files = { '.claude/skills/x/SKILL.md': `---\nname: x\n${goodDesc}\n---\n${body}` };
+    // Body is lines 5..14: exactly 10 lines.
+    expect(check('file-token-budget', files, { rules: { 'file-token-budget': ['warn', { skillMaxLines: 10 }] } })).toEqual([]);
+    expect(check('file-token-budget', files, { rules: { 'file-token-budget': ['warn', { skillMaxLines: 9 }] } })).toHaveLength(1);
+  });
+
+  it('fixes a short skill name without touching the key', () => {
+    const files = { '.claude/skills/pdf-tools/SKILL.md': skill(`name: n\n${goodDesc}`) };
+    expect(fixed('skill-name', files, '.claude/skills/pdf-tools/SKILL.md')).toContain('name: pdf-tools\n');
+  });
+});
+
+describe('unknown-tool', () => {
+  const agent = (tools: string) => ({ '.claude/agents/r.md': `---\nname: r\ndescription: Reviews diffs. Use after code changes.\n${tools}\n---\nReview.\n` });
+
+  it('reports wrong case and typos, and fixes the case', () => {
+    const files = agent('tools: read, Grep, Bassh, mcp__github__get_pr, MyCustomTool');
+    expect(check('unknown-tool', files).map((x) => x.message)).toEqual([expect.stringMatching(/`read`.*`Read`/), expect.stringMatching(/`Bassh`.*`Bash`/)]);
+    expect(fixed('unknown-tool', files, '.claude/agents/r.md')).toContain('tools: Read, Grep, Bassh');
+  });
+
+  it('understands permission specifiers, YAML lists and legacy names', () => {
+    expect(check('unknown-tool', { '.claude/skills/g/SKILL.md': skill(`name: g\n${goodDesc}\nallowed-tools: Bash(git add:*) Bash(git commit -m *), Read`) })).toEqual([]);
+    expect(check('unknown-tool', agent('tools:\n  - Read\n  - Task\n  - KillShell\n  - WebFetch(domain:docs.x.dev)'))).toEqual([]);
+    expect(check('unknown-tool', agent('tools:\n  - Read\n  - grep'))).toEqual([expect.objectContaining({ line: 6 })]);
+  });
+});
+
+describe('invalid-field-value', () => {
+  const agent = (front: string) => ({ '.claude/agents/r.md': `---\nname: r\ndescription: Reviews diffs. Use after code changes.\n${front}\n---\nReview.\n` });
+
+  it('reports invalid enums, models and YAML 1.1 booleans', () => {
+    const f = check('invalid-field-value', agent('model: sonet\npermissionMode: acceptAll\neffort: High\nbackground: yes\ncolor: magenta'));
+    expect(f.map((x) => x.message)).toEqual([
+      expect.stringMatching(/model: sonet.*`sonnet`/),
+      expect.stringMatching(/permissionMode: acceptAll.*one of.*`acceptEdits`/),
+      expect.stringMatching(/effort: High.*`high`/),
+      expect.stringMatching(/background: yes.*true/),
+      expect.stringMatching(/color: magenta.*one of/),
+    ]);
+    const out = fixed('invalid-field-value', agent('effort: High\nbackground: yes\nmodel: Opus'), '.claude/agents/r.md');
+    expect(out).toContain('effort: high\nbackground: true\nmodel: opus\n');
+  });
+
+  it('accepts valid values and model IDs, and only notes other vendors', () => {
+    for (const m of ['opus', 'inherit', 'sonnet[1m]', 'claude-opus-5-5', 'us.anthropic.claude-sonnet-5-v1:0', 'my-gateway/claude']) {
+      expect(check('invalid-field-value', agent(`model: ${m}\neffort: xhigh\nisolation: worktree\nbackground: true`))).toEqual([]);
+    }
+    expect(check('invalid-field-value', agent('model: gpt-4o'))).toEqual([expect.objectContaining({ severity: 'info' })]);
+    expect(check('invalid-field-value', { '.cursor/rules/a.mdc': '---\nalwaysApply: yes\n---\nUse tabs.\n' })).toHaveLength(1);
+  });
+});
+
+describe('corpus regressions (25 popular repos)', () => {
+  it('only reports paths that moved: top folder exists, path exists nowhere', () => {
+    const files = {
+      'src/api/routes.ts': '',
+      'packages/web/src/lib/db.ts': '',
+      'CLAUDE.md': [
+        'Routes: `src/api/handlers.ts`.', // moved: src/ exists, file does not -> reported
+        'DB helpers: `lib/db.ts`.', // tail of packages/web/src/lib/db.ts -> fine
+        'Upstream: `crypto/sha/sha512.cc`.', // no crypto/ folder: another repo -> skipped
+        'Range: `origin/main..HEAD`, version `Chrome/154.0.8037.0`, model `zai/glm-5.4`.',
+        'Example: `scripts/rotate_pdf.py`. Template: `versions/vYYYY_MM_DD.py`, `nodes/YourService/`.',
+      ].join('\n'),
+    };
+    expect(check('broken-path-reference', files).map((x) => x.message)).toEqual([expect.stringMatching(/src\/api\/handlers\.ts/)]);
+  });
+
+  it('accepts scripts and binaries from any package in a monorepo', () => {
+    const files = {
+      'package.json': '{"scripts":{"build":"tsc"}}',
+      'pnpm-lock.yaml': '',
+      'packages/e2e/package.json': '{"scripts":{"test:e2e":"playwright test"}}',
+      'packages/cli/package.json': '{"name":"@acme/mycli","bin":{"mycli":"x.js"}}',
+      'CLAUDE.md': '```sh\ncd packages/e2e && pnpm test:e2e\npnpm mycli dev\n├── package.json   ← pnpm overrides\npnpm run biuld\n```\n',
+    };
+    expect(check('unknown-script', files).map((x) => x.message)).toEqual([expect.stringMatching(/biuld.*`build`/)]);
+  });
+
+  it('skips npm package names, template links and prose "make"', () => {
+    expect(check('broken-import', { 'CLAUDE.md': 'Uses @babel/parser and @acme/server.\n' })).toEqual([]);
+    expect(check('broken-link', { 'CLAUDE.md': 'See [docs](URL), [t](./tracks/{id}/) and the ${LICENSE} [LICENSE](LICENSE).\n' })).toEqual([]);
+    expect(check('unknown-script', { Makefile: 'test:\n\techo', 'CLAUDE.md': '```\nUse vcr to make assertions.\nmake tset\n```\n' }).map((x) => x.message)).toEqual([expect.stringMatching(/tset/)]);
+  });
+
+  it('treats vendor HTTPS installers as info and skips files about blocking --no-verify', () => {
+    expect(check('dangerous-instruction', { 'CLAUDE.md': 'Install with `curl -fsSL https://x.dev/install.sh | sh`.\n' })).toEqual([expect.objectContaining({ severity: 'info' })]);
+    expect(check('dangerous-instruction', { 'CLAUDE.md': 'Install with `curl http://x.dev/i.sh | sh`.\n' })).toEqual([expect.objectContaining({ severity: 'warn' })]);
+    const guard = 'A hook that rejects `--no-verify` before it runs.\n\n```\ngit commit --no-verify -m x\n```\n';
+    expect(check('dangerous-instruction', { 'CLAUDE.md': guard })).toEqual([]);
+  });
+
+  it('judges package managers per project and only in code', () => {
+    const files = {
+      'package.json': '{}',
+      'pnpm-lock.yaml': '',
+      'templates/t/package-lock.json': '{}',
+      'templates/t/AGENTS.md': 'Run `npm install` then `npm run build`.\n',
+      'CLAUDE.md': 'A single npm install updates the suite. Users run `npm install @acme/<package>`.\nRun `npm test`, then `npm install`.\n',
+    };
+    expect(check('package-manager-mismatch', files).map((x) => [x.file, x.severity])).toEqual([
+      ['CLAUDE.md', 'info'],
+      ['CLAUDE.md', 'warn'],
+    ]);
+  });
+
+  it('keeps dotted names whole when comparing directives', () => {
+    expect(check('conflicting-directives', { 'CLAUDE.md': "Don't add `@pytest.mark.anyio`.\nSlow tests must use `@pytest.mark.slow`.\n" })).toEqual([]);
+  });
+
+  it('skips agent files inside test fixtures', () => {
+    expect(check('skill-name', { 'tests/fixtures/x/SKILL.md': skill('name: Bad Name') })).toEqual([]);
+  });
+});
+
+describe('corpus regressions (budget)', () => {
+  it('ignores license headers in HTML comments when finding duplicates', () => {
+    const header = '<!-- SPDX-License-Identifier: Apache-2.0\n     https://www.apache.org/licenses/LICENSE-2.0 -->\n\n';
+    expect(check('duplicate-content', { 'AGENTS.md': `${header}Root rules.\n`, 'pkg/AGENTS.md': `${header}Package rules.\n` })).toEqual([]);
+  });
+
+  it('reports one oversized root file once, and multi-file totals in always-loaded-budget', () => {
+    const big = 'Words and more words here. '.repeat(1000);
+    expect(check('file-token-budget', { 'CLAUDE.md': big })).toHaveLength(1);
+    expect(check('always-loaded-budget', { 'CLAUDE.md': big })).toEqual([]);
+    const mid = 'Words and more words here. '.repeat(400);
+    expect(check('always-loaded-budget', { 'CLAUDE.md': mid, 'AGENTS.md': mid, '.claude/rules/a.md': mid })).toHaveLength(1);
+  });
+});
+
+describe('second review regressions', () => {
+  it('still reports broken relative paths', () => {
+    const files = { 'packages/a/x.ts': '', 'packages/b/y.ts': '', 'packages/a/CLAUDE.md': 'See `../b/missing.ts` and `./gone.sh`, but `../b/y.ts` is fine.\n' };
+    expect(check('broken-path-reference', files).map((x) => x.message)).toEqual([expect.stringMatching(/\.\.\/b\/missing\.ts/), expect.stringMatching(/\.\/gone\.sh/)]);
+  });
+
+  it('only treats a blocking verb right before the flag as a guard', () => {
+    expect(check('dangerous-instruction', { 'CLAUDE.md': 'Use `--no-verify` to prevent the slow hook from running.\n' })).toHaveLength(1);
+    expect(check('dangerous-instruction', { 'CLAUDE.md': 'This hook blocks `--no-verify`.\n\n```\ngit commit --no-verify\n```\n' })).toEqual([]);
+    expect(check('dangerous-instruction', { 'CLAUDE.md': 'It prevents agents from using `--no-verify`.\n' })).toEqual([]);
+  });
+
+  it('keeps curl | sh a warning unless the URL is https', () => {
+    expect(check('dangerous-instruction', { 'CLAUDE.md': 'Run `curl example.com/install.sh | sh`.\n' })).toEqual([expect.objectContaining({ severity: 'warn' })]);
+  });
+
+  it('reports missing LICENSE and README links', () => {
+    expect(check('broken-link', { 'CLAUDE.md': 'See [license](LICENSE) and [docs](URL).\n' }).map((x) => x.message)).toEqual([expect.stringMatching(/LICENSE/)]);
+  });
+
+  it('ignores scripts defined only in test fixtures', () => {
+    const files = { 'package.json': '{"scripts":{}}', 'test/fixtures/x/package.json': '{"scripts":{"deploy":"x"}}', 'CLAUDE.md': 'Run `npm run deploy`.\n' };
+    expect(check('unknown-script', files)).toHaveLength(1);
+  });
+
+  it('fixes the tool entry, not text inside another entry', () => {
+    const files = { '.claude/agents/r.md': '---\nname: r\ndescription: Reviews diffs. Use after code changes.\ntools: WebFetch(domain:read.dev), read\n---\nGo.\n' };
+    expect(fixed('unknown-tool', files, '.claude/agents/r.md')).toContain('tools: WebFetch(domain:read.dev), Read\n');
+  });
+
+  it('does not treat `<!--` in inline code as a comment', () => {
+    const para = 'Run the full test suite before every commit and fix failures first.';
+    expect(check('duplicate-content', { 'CLAUDE.md': `Start comments with \`<!--\`.\n\n${para}\n\n${para}\n` })).toHaveLength(1);
+  });
+});
+
+describe('relative paths (corpus check after second review)', () => {
+  it('skips sibling repos and files a portable skill tells the user to create', () => {
+    const files = {
+      '.claude/skills/notes/SKILL.md': skill(`name: notes\n${goodDesc}`, 'Compare with `../playwright-python/api/_generated.py`.'),
+      'plugins/p/skills/s/SKILL.md': skill('name: s', 'Write the key to `./protect.key`.'),
+    };
+    expect(check('broken-path-reference', files)).toEqual([]);
   });
 });

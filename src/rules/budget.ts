@@ -1,6 +1,6 @@
 import { alwaysLoadedContext } from '../imports.ts';
 import { offsetOf, proseLines } from '../parse.ts';
-import { estimateTokens, formatTokens } from '../text.ts';
+import { estimateTokens, formatTokens, stripInlineCode } from '../text.ts';
 import { posix } from 'node:path';
 import { unitOf } from '../project.ts';
 import type { AgentFile, Rule } from '../types.ts';
@@ -33,7 +33,9 @@ export const fileTokenBudget: Rule = {
         continue;
       }
       const maxLines = options['skillMaxLines'] as number;
-      const bodyLines = f.lines.length - f.bodyStartLine + 1;
+      // A trailing newline leaves an empty last entry in `lines`; it is not a line of content.
+      const total = f.lines.at(-1) === '' ? f.lines.length - 1 : f.lines.length;
+      const bodyLines = total - f.bodyStartLine + 1;
       if (f.kind === 'skill' && bodyLines > maxLines) {
         report({ file: f.path, line: 1, message: `SKILL.md body is ${bodyLines} lines; keep it under ${maxLines} and move detail into linked files.` });
       }
@@ -48,13 +50,14 @@ export const alwaysLoadedBudget: Rule = {
     severity: 'warn',
     description: 'Everything loaded into every session (root instruction files, unscoped rules and their @imports) stays within budget.',
     rationale:
-      'Root CLAUDE.md/AGENTS.md, rules without `paths`, Cursor rules with `alwaysApply`, and every file they @import are sent with every request. That costs money and attention on tasks that never need them. Move task-specific guidance into skills, path-scoped rules, or nested CLAUDE.md files.',
+      'Root CLAUDE.md/AGENTS.md, rules without `paths`, Cursor rules with `alwaysApply`, and every file they @import are sent with every request. That costs money and attention on tasks that never need them. Move task-specific guidance into skills, path-scoped rules, or nested CLAUDE.md files. This rule reports totals spread over several files; one oversized file is reported by `file-token-budget`.',
     defaults: { maxTokens: 6000 },
   },
   check({ project, report, options }) {
     const max = options['maxTokens'] as number;
     const { total, parts } = alwaysLoadedContext(project);
-    if (total <= max || parts.length === 0) return;
+    // One oversized file is already reported by file-token-budget; this rule is about the sum of several.
+    if (total <= max || parts.length < 2) return;
     const sorted = [...parts].sort((a, b) => b.tokens - a.tokens);
     const top = sorted.slice(0, 4).map((p) => `${p.via ? '@' : ''}${p.path} ${formatTokens(p.tokens)}`).join(', ');
     const anchor = sorted.find((p) => !p.via) ?? sorted[0]!;
@@ -80,8 +83,31 @@ function blocks(file: AgentFile, minChars: number): Block[] {
     cur = null;
   };
   let last = 0;
+  let inComment = false;
   for (const { line, text } of proseLines(file)) {
-    const t = text.trim();
+    // HTML comments (license headers, notes to maintainers) are not read as instructions.
+    // Markers are searched with inline code blanked out, so "`<!--`" in a sentence is not a comment.
+    let t = text;
+    if (inComment) {
+      const close = stripInlineCode(t).indexOf('-->');
+      if (close < 0) continue;
+      t = t.slice(close + 3);
+      inComment = false;
+    }
+    for (let open = stripInlineCode(t).indexOf('<!--'); open >= 0; open = stripInlineCode(t).indexOf('<!--')) {
+      const close = stripInlineCode(t).indexOf('-->', open + 4);
+      if (close < 0) {
+        t = t.slice(0, open);
+        inComment = true;
+        break;
+      }
+      t = t.slice(0, open) + t.slice(close + 3);
+    }
+    t = t.trim();
+    if (t === '' && text.trim() !== '') {
+      flush();
+      continue;
+    }
     const isItem = /^([-*+]|\d+[.)])\s+/.test(t);
     if (t === '' || /^#{1,6}\s/.test(t) || isItem || line !== last + 1) flush();
     last = line;

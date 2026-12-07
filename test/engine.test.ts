@@ -160,3 +160,23 @@ describe('cli', () => {
     expect(run(['init'], root).status).toBe(2);
   });
 });
+
+describe('review regressions (CLI)', () => {
+  it('reports mistakes in the package.json "agentcop" block', () => {
+    const root = repo({ 'package.json': '{"agentcop":{"rules":{"nope":"off"}}}', 'CLAUDE.md': 'Hello.\n' });
+    const r = run([], root);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toMatch(/nope/);
+  });
+
+  it('applies --max-warnings with --quiet', () => {
+    const root = repo({ 'CLAUDE.md': 'IMPORTANT: a. IMPORTANT: b. IMPORTANT: c. IMPORTANT: d. IMPORTANT: e. IMPORTANT: f. IMPORTANT: g.\n' });
+    expect(run(['-q', '--max-warnings', '0'], root).status).toBe(1);
+  });
+
+  it('writes SARIF paths relative to the working directory', () => {
+    const root = repo({ 'packages/web/CLAUDE.md': 'See [x](missing.md).\n' });
+    const r = run(['packages/web', '-f', 'sarif'], root);
+    expect(JSON.parse(r.stdout).runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri).toBe('packages/web/CLAUDE.md');
+  });
+});

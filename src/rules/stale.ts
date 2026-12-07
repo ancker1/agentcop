@@ -36,6 +36,8 @@ export const brokenLink: Rule = {
         if (def) targets.push({ t: def[1]!, col: 1 });
         for (const { t, col } of targets) {
           if (/^[a-z][a-z0-9+.-]*:/i.test(t) || t.startsWith('#') || t.startsWith('//')) continue;
+          // Templates: `[x](URL)`, `{track-id}`, or a line with `${LICENSE}` / `{{name}}` placeholders.
+          if (/^(?:URL|URI|LINK|PATH|TODO|TBD|HREF)$/.test(t) ||/[{}]/.test(t.replace(/\$\{CLAUDE_[A-Z_]+\}/g, '')) || /\$\{(?!CLAUDE_)|\{\{/.test(text)) continue;
           // Claude Code substitutes these when it loads the skill.
           const rootRel = (d: string) => (d ? `/${d}` : '');
           let path = t
@@ -59,7 +61,8 @@ export const brokenLink: Rule = {
 };
 
 const PATH_RE = /^(?:\.{1,2}\/)?(?:[\w@.-]+\/)+(?:[\w@-][\w@.-]*\.[A-Za-z0-9]{1,10})?$/;
-const PLACEHOLDER_RE = /(^|\/)(path\/to|example|examples?-|foo|bar|baz|your[-_]|my[-_]|some[-_]|xxx)/i;
+const EXAMPLE_RE = /\be\.g\.|\bexamples?\b|\bfor instance\b|\bsuch as\b/i;
+const PLACEHOLDER_RE = /(^|\/)(path\/to|example|examples?-|foo|bar|baz|your|my[-_]|some[-_]|xxx)|YYYY|<[^>]+>/i;
 const GENERATED = new Set(['dist', 'build', 'out', 'coverage', 'node_modules', '.next', 'target', 'tmp', '.cache']);
 
 /** True if `path` (relative to root) is ignored by a .gitignore in `dirs` (each relative to root). */
@@ -102,21 +105,44 @@ export const brokenPathReference: Rule = {
     for (const f of project.files) {
       const dirs = ancestors(fileDir(f));
       for (const { line, text } of proseLines(f)) {
+        // "Example: `scripts/rotate_pdf.py`" illustrates a file, it doesn't point at one.
+        if (EXAMPLE_RE.test(text)) continue;
         for (const span of inlineCodeSpans(text)) {
           const p = span.content;
           if (!PATH_RE.test(p) || PLACEHOLDER_RE.test(p)) continue;
-          if (!/\.[A-Za-z0-9]{1,10}$/.test(p) && !p.endsWith('/')) continue;
+          // An extension has a letter in it: `glm-5.4` and `Chrome/154.0.8037.0` are versions.
+          if (!/\.[A-Za-z0-9]{0,9}[A-Za-z][A-Za-z0-9]{0,9}$/.test(p) && !p.endsWith('/')) continue;
+          // `origin/main..HEAD` is a git range.
+          if (/[^./]\.\.[^./]/.test(p)) continue;
           // A bare one-word folder (`android/`, `docs/`) is too generic to resolve reliably.
           if (/^(\.\/)?[^/]+\/$/.test(p)) continue;
           if (/^[\w-]+\.(com|org|io|dev|net|ai|app|co)\//i.test(p)) continue;
           const clean = p.replace(/^\.\//, '').replace(/\/$/, '');
-          if (GENERATED.has(clean.split('/')[0]!)) continue;
-          // A portable skill's paths describe the user's project or files it will create; only check
-          // paths into a folder the skill ships with (`scripts/x.py` when `scripts/` exists beside it).
-          if (!isRepoSpecific(f) && !project.exists(resolveFrom(f, clean.split('/')[0]!))) continue;
-          // Monorepo docs write paths relative to the package or workspace root, so try every parent folder.
-          const candidates = p.startsWith('.') || !isRepoSpecific(f) ? [resolveFrom(f, p)] : dirs.map((d) => posix.normalize(d ? `${d}/${clean}` : clean));
+          const top = clean.split('/')[0]!;
+          if (GENERATED.has(top)) continue;
+          const parentRel = p.startsWith('../');
+          // Where the path could be read from. `../x` is relative to the file. `./x` is relative to the
+          // file or to the working directory (the repo root). Other paths: portable skills resolve from
+          // their own folder; repo files from their folder or any parent (monorepos write workspace-root paths).
+          const bases = parentRel ? [fileDir(f)] : p.startsWith('./') ? [fileDir(f), ''] : isRepoSpecific(f) ? dirs : [fileDir(f)];
+          const candidates = bases.map((d) => posix.normalize(d ? `${d}/${p}` : p).replace(/\/$/, ''));
           if (candidates.some((c) => c.startsWith('..') || project.exists(c) || isIgnored(c, dirs))) continue;
+          // Report only the "file moved" case: the path's top folder exists where the path would be
+          // read from, yet nothing in the repo has this path, not even as the tail of a deeper path
+          // (`api/x.ts` written for `packages/web/src/api/x.ts`, which the agent finds by searching).
+          // Paths into folders that are not there describe another repo, a template or a future file.
+          if (parentRel) {
+            // `../b/x.ts` from packages/a: report only if `packages/b` exists. `../other-repo/x` points outside.
+            const after = clean.replace(/^(\.\.\/)+/, '');
+            const up = posix.normalize(`${fileDir(f) || '.'}/${clean.slice(0, clean.length - after.length)}`);
+            if (after.includes('/') && !project.exists(posix.join(up, after.split('/')[0]!))) continue;
+          } else if (clean.includes('/')) {
+            if (!bases.some((d) => project.exists(d ? `${d}/${top}` : top))) continue;
+          } else if (!isRepoSpecific(f)) {
+            // `./protect.key` in a portable skill is a file the user will create.
+            continue;
+          }
+          if (project.existsAnywhere(clean.replace(/^(\.\.\/)+/, ''))) continue;
           report({ file: f.path, line, column: span.start + 1, message: `Path \`${p}\` does not exist. If it moved, update it; the agent will follow the old one.` });
         }
       }
@@ -138,6 +164,8 @@ export const brokenImport: Rule = {
     for (const f of project.files) {
       for (const ref of findImports(f)) {
         if (!ref.resolved || ref.resolved.startsWith('..')) continue;
+        // `@babel/parser` and `@scope/pkg` are npm packages; an import that is meant has an extension.
+        if (!/\.[A-Za-z0-9]{1,8}$/.test(ref.raw)) continue;
         if (!project.exists(ref.resolved)) {
           report({ file: f.path, line: ref.line, column: ref.column, message: `Import \`@${ref.raw}\` points to a file that doesn't exist, so nothing is loaded. If it isn't meant as an import, wrap it in backticks.` });
         }
@@ -151,46 +179,64 @@ const WORKSPACE_FLAGS = /(\s|^)(-w|--workspace|--filter|-F|--prefix|-C|--dir|--c
 const PNPM_BUILTINS = new Set('add install i remove rm uninstall update up upgrade list ls exec dlx create init publish pack link unlink outdated audit why store run test t start import rebuild prune patch patch-commit config env setup server deploy fetch licenses root bin help self-update approve-builds catalog'.split(' '));
 const YARN_BUILTINS = new Set('add install remove upgrade up init create dlx why workspaces workspace info config cache set version node exec run test start bin pack publish npm plugin rebuild unlink link import constraints dedupe explain search patch help'.split(' '));
 
+/** CLIs people run as `yarn x` / `pnpm x` from node_modules/.bin, even before `npm install`. */
+const COMMON_BINS = new Set(
+  'tsc tsx ts-node vitest jest mocha ava eslint prettier biome oxlint knip next vite vue-tsc nuxt astro remix expo react-native playwright cypress storybook prisma drizzle-kit turbo nx lerna changeset husky lint-staged webpack rollup esbuild tsup unbuild wrangler vercel netlify firebase supabase tailwindcss postcss sass jest-cli c8 nyc rimraf concurrently cross-env dotenv tsc-watch nodemon serve http-server openapi-typescript graphql-codegen'.split(' '),
+);
+
+/** A file passed to `bun run` / `npm run` (`src/index.ts`), not a script name. */
+const FILE_ARG = /\/|\.(?:[cm]?[jt]sx?|sh|py)$/;
+
 interface ScriptUse {
   line: number;
   column: number;
   name: string;
   tool: string;
+  /** `yarn x` / `pnpm x` without `run`: x may be a binary, not a script. */
+  bare?: boolean;
+}
+
+/** True if `name` may be a binary: a well-known CLI, installed, or depended on or provided by a package in the repo. */
+function isBinary(project: Project, dir: string, name: string): boolean {
+  if (COMMON_BINS.has(name) || project.binAnywhere(name)) return true;
+  return ancestors(dir).some((d) => project.exists(posix.join(d || '.', 'node_modules/.bin', name)));
 }
 
 /** The parts of a line that are code: the whole line in a fenced block, else its inline code spans. */
-function codePieces(text: string, code: boolean): { s: string; off: number }[] {
+function codePieces(text: string, code: boolean): { s: string; off: number; prose?: boolean }[] {
   return code ? [{ s: text, off: 0 }] : inlineCodeSpans(text).map((sp) => ({ s: sp.content, off: sp.start + text.slice(sp.start).indexOf(sp.content) }));
 }
 
 function scriptUses(f: AgentFile): ScriptUse[] {
   const uses: ScriptUse[] = [];
   for (const { line, text, code } of bodyLines(f)) {
-    if (WORKSPACE_FLAGS.test(text)) continue;
-    const add = (pieces: { s: string; off: number }[], re: RegExp, tool: (m: RegExpExecArray) => string, name: (m: RegExpExecArray) => string, ok?: (m: RegExpExecArray) => boolean) => {
+    // Folder-tree diagrams (`├── package.json ← pnpm overrides`) are not commands.
+    if (WORKSPACE_FLAGS.test(text) || /[├└│←→]/.test(text)) continue;
+    const add =(pieces: { s: string; off: number }[], re: RegExp, tool: (m: RegExpExecArray) => string, name: (m: RegExpExecArray) => string, ok?: (m: RegExpExecArray) => boolean, bare = false) => {
       for (const { s, off } of pieces) {
         re.lastIndex = 0;
         let m: RegExpExecArray | null;
         while ((m = re.exec(s))) {
           if (ok && !ok(m)) continue;
-          uses.push({ line, column: off + m.index + 1, name: name(m), tool: tool(m) });
+          uses.push({ line, column: off + m.index + 1, name: name(m), tool: tool(m), bare });
         }
       }
     };
     const whole = [{ s: text, off: 0 }];
     // Explicit `npm run x` is unambiguous anywhere; bare `pnpm x` only counts inside code ("a pnpm monorepo").
     const codeOnly = codePieces(text, code);
-    add(whole, /\b(npm|pnpm|yarn|bun)\s+run(?:-script)?\s+([A-Za-z0-9@][\w:.@/-]*)/g, (m) => m[1]!, (m) => m[2]!);
+    add(whole, /\b(npm|pnpm|yarn|bun)\s+run(?:-script)?\s+([A-Za-z0-9@][\w:.@/-]*)/g, (m) => m[1]!, (m) => m[2]!, (m) => !FILE_ARG.test(m[2]!));
     add(whole, /\bnpm\s+(test|t|start|stop|restart)\b/g, () => 'npm', (m) => (m[1] === 't' ? 'test' : m[1]!));
-    add(codeOnly, /(?:^|[\s;&|(])pnpm\s+([a-z][\w:.-]*)/g, () => 'pnpm', (m) => m[1]!, (m) => !PNPM_BUILTINS.has(m[1]!));
-    add(codeOnly, /(?:^|[\s;&|(])yarn\s+([a-z][\w:.-]*)/g, () => 'yarn', (m) => m[1]!, (m) => !YARN_BUILTINS.has(m[1]!));
+    add(codeOnly, /(?:^|[\s;&|(])pnpm\s+([a-z][\w:.-]*)/g, () => 'pnpm', (m) => m[1]!, (m) => !PNPM_BUILTINS.has(m[1]!), true);
+    add(codeOnly, /(?:^|[\s;&|(])yarn\s+([a-z][\w:.-]*)/g, () => 'yarn', (m) => m[1]!, (m) => !YARN_BUILTINS.has(m[1]!), true);
   }
   return uses;
 }
 
 function makeUses(f: AgentFile): ScriptUse[] {
   const uses: ScriptUse[] = [];
-  const re = /(?:^|[\s;&|(`])make\s+([a-z][\w.-]*)(?![\w=])/g;
+  // Only at the start of a command, so "to make assertions" inside a code block is not read as make.
+  const re = /(?:^\s*(?:\$\s+)?|(?:&&|\|\||;|\|)\s*)make\s+([a-z][\w.-]*)(?![\w=])/g;
   for (const { line, text, code } of bodyLines(f)) {
     for (const { s, off } of codePieces(text, code)) {
       re.lastIndex = 0;
@@ -218,6 +264,9 @@ export const unknownScript: Rule = {
       if (scripts) {
         for (const u of scriptUses(f)) {
           if (u.name.includes('$') || u.name in scripts) continue;
+          if (u.bare && isBinary(project, fileDir(f), u.name)) continue;
+          // In a monorepo the instructions often `cd` into a package first; only report names no package has.
+          if (project.scriptAnywhere(u.name)) continue;
           const names = Object.keys(scripts);
           const guess = closest(u.name, names) ?? names.find((n) => n.startsWith(`${u.name}:`));
           report({ file: f.path, line: u.line, column: u.column, message: `\`${u.tool} ${u.tool === 'npm' && /^(test|start|stop|restart)$/.test(u.name) ? '' : 'run '}${u.name}\`: there is no \`${u.name}\` script in package.json.${guess ? ` Did you mean \`${guess}\`?` : ''}` });
@@ -241,7 +290,9 @@ const CI: Record<PackageManager, string> = {
   bun: 'bun install --frozen-lockfile',
 };
 
-const PROSE_WORDS = new Set('to and then the first before after in once again it from with for inside or if when so this that dependencies deps packages everything all'.split(' '));
+const NEGATED = /\b(?:never|not|don['’]t|do not|no|avoid|instead of|rather than|without|nor)\b/i;
+
+const PROSE_WORDS =new Set('to and then the first before after in once again it from with for inside or if when so this that dependencies deps packages everything all'.split(' '));
 const PKG_RE = /^@?[a-z0-9][\w.-]*(\/[\w.-]+)?(@[\w.^~<>=*-]+)?$/i;
 
 /** The leading package names after `install`/`add`, as written (with their leading spaces). */
@@ -274,35 +325,55 @@ export const packageManagerMismatch: Rule = {
     fixable: true,
     description: 'Commands should use the package manager the repo actually uses.',
     rationale:
-      'If the repo has pnpm-lock.yaml but CLAUDE.md says `npm install`, the agent follows the file: it creates a second lockfile and may install different versions. The package manager comes from `packageManager` in package.json, or from the only lockfile present. `--fix` rewrites install, run and test commands.',
+      'If the repo has pnpm-lock.yaml but CLAUDE.md says `npm install`, the agent follows the file: it creates a second lockfile and may install different versions. The package manager comes from the nearest folder with a `packageManager` field or a single lockfile, so templates with their own lockfile are judged on their own. Only commands in code are checked. Install commands are warnings; `npm run`/`npm test` in a pnpm repo still work, so they are info. `--fix` rewrites install, run and test commands.',
     example: 'Run `npm install` and then `npm run dev`.  (repo has pnpm-lock.yaml)',
   },
   check({ project, report }) {
-    const pm = project.packageManager;
-    if (!pm) return;
-    const re = pm === 'npm' ? /\b(pnpm|yarn|bun)\s+(install|add|ci|run|test)\b((?:\s+(?!-)[^\s`'")&|;]+)*)/g : /\bnpm\s+(install|i|ci|run|test|t)\b((?:\s+(?!-)[^\s`'")&|;]+)*)/g;
     for (const f of project.files) {
       if (!isRepoSpecific(f)) continue;
-      for (const { line, text } of bodyLines(f)) {
+      // A template or example with its own lockfile is its own project.
+      const pm = project.packageManagerFor(fileDir(f));
+      if (!pm) continue;
+      const re = pm === 'npm' ? /\b(pnpm|yarn|bun)\s+(install|add|ci|run|test)\b((?:\s+(?!-)[^\s`'")&|;]+)*)/g : /\bnpm\s+(install|i|ci|run|test|t)\b((?:\s+(?!-)[^\s`'")&|;]+)*)/g;
+      for (const { line, text, code } of bodyLines(f)) {
         if (/\s(-g|--global)\b/.test(text)) continue;
-        re.lastIndex = 0;
-        let m: RegExpExecArray | null;
-        while ((m = re.exec(text))) {
-          const tool = pm === 'npm' ? m[1]! : 'npm';
-          const verb = pm === 'npm' ? m[2]! : m[1]!;
-          if (tool === 'bun' && verb === 'test') continue;
-          const rest = (pm === 'npm' ? m[3] : m[2]) ?? '';
-          const args = /^(install|i|add)$/.test(verb) ? packageArgs(rest) : '';
-          const replaced = translate(verb, args, pm);
-          const matchedLen = m[0].length - rest.length + args.length;
-          const start = offsetOf(f, line, m.index + 1);
-          report({
-            file: f.path,
-            line,
-            column: m.index + 1,
-            message: `This repo uses ${pm}, but this says \`${m[0].trim()}\`. The agent will follow it and mix package managers.`,
-            fix: replaced ? { start, end: start + matchedLen, text: replaced } : undefined,
-          });
+        // Code, plus prose that gives an order ("run npm install"). Prose like "a single npm install
+        // updates the suite" describes, it doesn't instruct.
+        const pieces = codePieces(text, code);
+        if (!code) pieces.push({ s: stripInlineCode(text), off: 0, prose: true });
+        for (const piece of pieces) {
+          const { s, off } = piece;
+          re.lastIndex = 0;
+          let m: RegExpExecArray | null;
+          while ((m = re.exec(s))) {
+            if (piece.prose && !/\b(run|then|use|execute|type|with)\s+$/i.test(s.slice(0, m.index))) continue;
+            const tool = pm === 'npm' ? m[1]! : 'npm';
+            const verb = pm === 'npm' ? m[2]! : m[1]!;
+            if (tool === 'bun' && verb === 'test') continue;
+            // "never npm install", "instead of yarn add": the line already steers away from it.
+            if (NEGATED.test(text.slice(0, off + m.index).split(/[.;!?]/).at(-1)!)) continue;
+            const rest = (pm === 'npm' ? m[3] : m[2]) ?? '';
+            const isInstall = /^(install|i|add|ci)$/.test(verb);
+            const args = verb === 'ci' ? '' : isInstall ? packageArgs(rest) : '';
+            // `npm install @scope/<package>` tells users how to install this library, not how to develop it.
+            if (/^\s+\S*</.test(rest)) continue;
+            // `npm install -D vitest`: flags differ between tools, so only report it.
+            const flagged = isInstall && /^\s+-/.test(s.slice(m.index + m[0].length - rest.length + args.length));
+            const replaced = flagged ? null : translate(verb, args, pm);
+            const matchedLen = m[0].length - rest.length + args.length;
+            const start = offsetOf(f, line, off + m.index + 1);
+            report({
+              file: f.path,
+              line,
+              column: off + m.index + 1,
+              // Installing with the wrong tool writes a second lockfile; running a script with it mostly works.
+              severity: isInstall ? undefined : 'info',
+              message: isInstall
+                ? `This repo uses ${pm}, but this says \`${m[0].trim()}\`. The agent will follow it, write a second lockfile and may install different versions.`
+                : `This repo uses ${pm}, but this says \`${m[0].trim()}\`. It works, but the agent copies the habit into install commands.`,
+              fix: replaced ? { start, end: start + matchedLen, text: replaced } : undefined,
+            });
+          }
         }
       }
     }

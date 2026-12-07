@@ -8,7 +8,9 @@ const SKIP_DIRS = new Set([
   'node_modules', '.git', 'dist', 'build', 'out', 'coverage', '.next', '.nuxt', 'vendor', 'target',
   '.venv', 'venv', '__pycache__', '.turbo', '.cache', '.idea', '.vscode-test',
 ]);
-const HIDDEN_ALLOWED = new Set(['.claude', '.cursor', '.github', '.claude-plugin']);
+/** Test data: agent files in here are inputs to tests, not instructions. They still count when checking paths. */
+const FIXTURE_DIRS = new Set(['fixtures', '__fixtures__', 'testdata', 'test-data', '__snapshots__']);
+const HIDDEN_ALLOWED =new Set(['.claude', '.cursor', '.github', '.claude-plugin']);
 const INSTRUCTION_NAMES = new Set(['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'AGENTS.override.md', 'GEMINI.md', '.cursorrules', '.windsurfrules']);
 
 const toPosix = (p: string) => p.split(sep).join('/');
@@ -65,7 +67,7 @@ function walk(root: string, dir: string, ignore: RegExp[], out: string[], depth:
     const rel = dir ? `${dir}/${e.name}` : e.name;
     if (matchesAny(rel, ignore)) continue;
     if (e.isDirectory()) {
-      if (SKIP_DIRS.has(e.name)) continue;
+      if (SKIP_DIRS.has(e.name) || FIXTURE_DIRS.has(e.name)) continue;
       if (e.name.startsWith('.') && !HIDDEN_ALLOWED.has(e.name)) continue;
       // Claude Code keeps whole repo checkouts in .claude/worktrees/.
       if (e.name === 'worktrees' && dir.endsWith('.claude')) continue;
@@ -76,7 +78,37 @@ function walk(root: string, dir: string, ignore: RegExp[], out: string[], depth:
   }
 }
 
-function detectPackageManager(root: string): PackageManager | null {
+/**
+ * Every file and folder in the repo (not just agent files), keyed by last path segment, so a
+ * path like `api/routes.ts` can be looked up as the tail of `packages/web/src/api/routes.ts`.
+ */
+function buildPathIndex(root: string): Map<string, string[]> {
+  const index = new Map<string, string[]>();
+  let budget = 300_000;
+  const visit = (dir: string, depth: number) => {
+    if (depth > 20 || budget <= 0) return;
+    let entries: import('node:fs').Dirent[];
+    try {
+      entries = readdirSync(join(root, dir), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (--budget <= 0) return;
+      if (e.isDirectory() && (SKIP_DIRS.has(e.name) || e.name === '.git')) continue;
+      const rel = dir ? `${dir}/${e.name}` : e.name;
+      const list = index.get(e.name);
+      if (list) list.push(rel);
+      else index.set(e.name, [rel]);
+      if (e.isDirectory()) visit(rel, depth + 1);
+    }
+  };
+  visit('', 0);
+  return index;
+}
+
+/** The package manager a folder declares: its `packageManager` field or single lockfile. Undefined if it says nothing. */
+function detectPackageManager(root: string): PackageManager | null | undefined {
   try {
     const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { packageManager?: string };
     const m = /^(npm|pnpm|yarn|bun)@/.exec(pkg.packageManager ?? '');
@@ -92,7 +124,7 @@ function detectPackageManager(root: string): PackageManager | null {
     ['package-lock.json', 'npm'],
   ];
   const found = new Set(locks.filter(([f]) => existsSync(join(root, f))).map(([, pm]) => pm));
-  return found.size === 1 ? [...found][0]! : null;
+  return found.size === 1 ? [...found][0]! : found.size > 1 ? null : undefined;
 }
 
 function readMakeTargets(root: string): Set<string> | null {
@@ -158,6 +190,34 @@ export function loadProject(rootArg: string, opts: LoadOptions = {}): Project {
     return v;
   };
 
+  let index: Map<string, string[]> | undefined;
+  const pmCache = new Map<string, PackageManager | null | undefined>();
+  let packages: { scripts: Set<string>; bins: Set<string> } | undefined;
+  /** Script names, and names that may be runnable binaries, from every package.json in the repo. */
+  const scanPackages = () => {
+    if (packages) return packages;
+    index ??= buildPathIndex(root);
+    packages = { scripts: new Set(), bins: new Set() };
+    for (const p of index.get('package.json') ?? []) {
+      // Test fixtures are not packages anyone runs scripts in.
+      if (p.split('/').some((s) => FIXTURE_DIRS.has(s))) continue;
+      let pkg: { name?: string; scripts?: object; bin?: string | object; dependencies?: object; devDependencies?: object; optionalDependencies?: object; peerDependencies?: object };
+      try {
+        pkg = JSON.parse(readFileSync(join(root, p), 'utf8'));
+      } catch {
+        continue;
+      }
+      for (const s of Object.keys(pkg.scripts ?? {})) packages.scripts.add(s);
+      // Binaries usually share the package's name; `bin` lists the rest.
+      for (const deps of [pkg.dependencies, pkg.devDependencies, pkg.optionalDependencies, pkg.peerDependencies]) {
+        for (const d of Object.keys(deps ?? {})) packages.bins.add(d.replace(/^@[^/]+\//, ''));
+      }
+      if (typeof pkg.bin === 'string' && pkg.name) packages.bins.add(pkg.name.replace(/^@[^/]+\//, ''));
+      else if (pkg.bin && typeof pkg.bin === 'object') for (const b of Object.keys(pkg.bin)) packages.bins.add(b);
+    }
+    return packages;
+  };
+
   const scriptsCache = new Map<string, Record<string, string> | null>();
   const scriptsIn = (dir: string): Record<string, string> | null => {
     if (!scriptsCache.has(dir)) {
@@ -195,8 +255,24 @@ export function loadProject(rootArg: string, opts: LoadOptions = {}): Project {
       }
     },
     scriptsFor,
+    scriptAnywhere: (name: string) => scanPackages().scripts.has(name),
+    binAnywhere: (name: string) => scanPackages().bins.has(name),
+    existsAnywhere: (tail: string) => {
+      index ??= buildPathIndex(root);
+      const t = tail.replace(/^\/+|\/+$/g, '');
+      const last = t.split('/').pop()!;
+      return (index.get(last) ?? []).some((p) => p === t || p.endsWith(`/${t}`));
+    },
     makeTargets: readMakeTargets(root),
-    packageManager: detectPackageManager(root),
+    packageManager: detectPackageManager(root) ?? null,
+    packageManagerFor: (dir: string) => {
+      for (const d of ancestors(toPosix(dir))) {
+        let pm = pmCache.get(d);
+        if (pm === undefined && !pmCache.has(d)) pmCache.set(d, (pm = detectPackageManager(join(root, d))));
+        if (pm !== undefined) return pm;
+      }
+      return null;
+    },
   };
 }
 

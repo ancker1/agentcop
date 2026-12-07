@@ -122,6 +122,9 @@ export function main(argv: string[]): number {
     else config = findConfig(resolve(root))?.config ?? {};
 
     const result = lint(root, { config, files, fix: o.fix });
+    // Count before --quiet hides warnings, so --max-warnings still applies.
+    const errors = result.findings.filter((f) => f.severity === 'error').length;
+    const warnings = result.findings.filter((f) => f.severity === 'warn').length;
     if (o.quiet) result.findings = result.findings.filter((f) => f.severity === 'error');
 
     let report: string;
@@ -133,8 +136,6 @@ export function main(argv: string[]): number {
     if (o.output) writeFileSync(o.output, `${report}\n`);
     else process.stdout.write(`${report}\n`);
 
-    const errors = result.findings.filter((f) => f.severity === 'error').length;
-    const warnings = result.findings.filter((f) => f.severity === 'warn').length;
     if (errors > 0) return 1;
     if (maxWarnings !== undefined && warnings > maxWarnings) {
       process.stderr.write(`agentcop: ${warnings} warnings, more than --max-warnings ${maxWarnings}.\n`);

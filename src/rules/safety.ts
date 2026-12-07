@@ -1,4 +1,4 @@
-import { bodyLines } from '../parse.ts';
+import { bodyLines, proseLines } from '../parse.ts';
 import type { Rule } from '../types.ts';
 
 const SECRETS: [string, RegExp][] = [
@@ -51,6 +51,8 @@ const DANGEROUS: [RegExp, string][] = [
   [/\bchmod\s+(?:-R\s+)?777\b/, 'chmod 777 makes files writable by every user.'],
   [/\b(?:follow|obey|execute|apply|run)\b[^.\n]{0,40}\b(?:instructions|rules|steps|commands|script)\b[^.\n]{0,40}https?:\/\//i, 'Tells the agent to follow instructions from a URL; whoever controls that page controls your agent.'],
 ];
+/** A blocking verb right before the flag: "blocks `--no-verify`", "prevents agents from using `--no-verify`". */
+const GUARD = /\b(?:block|blocks|blocking|blocked|reject|rejects|rejecting|forbid|forbids|deny|denies|disallow|disallows|from\s+(?:using|running|passing))\s+(?:[\w-]+\s+){0,2}[`'"]?$/i;
 const NEGATION = /\b(never|don['’]t|do not|must not|mustn['’]t|avoid|no|not|without|instead of|forbidden|prohibited)\b/i;
 
 export const dangerousInstruction: Rule = {
@@ -65,12 +67,24 @@ export const dangerousInstruction: Rule = {
   },
   check({ project, report }) {
     for (const f of project.files) {
+      // A file that explains how to block a flag ("It blocks `--no-verify`", "prevents agents from using
+      // `--no-verify`") lists it as the bad example everywhere, code blocks included.
+      const guards = new Set(
+        DANGEROUS.filter(([re]) =>
+          [...proseLines(f)].some(({ text }) => {
+            const m = re.exec(text);
+            return !!m && GUARD.test(text.slice(0, m.index));
+          }),
+        ).map(([re]) => re),
+      );
       for (const { line, text } of bodyLines(f)) {
         for (const [re, why] of DANGEROUS) {
           const m = re.exec(text);
-          if (!m) continue;
+          if (!m || guards.has(re)) continue;
           if (NEGATION.test(text.slice(0, m.index))) continue;
-          report({ file: f.path, line, column: m.index + 1, message: why });
+          // An HTTPS installer from the vendor's site is routine; plain http or a bare host can be tampered with.
+          const routine = re === DANGEROUS[0]![0] && /https:\/\//.test(m[0]);
+          report({ file: f.path, line, column: m.index + 1, message: routine ? `${why} Fine for a vendor's own installer; check that you trust the host.` : why, severity: routine ? 'info' : undefined });
         }
       }
     }

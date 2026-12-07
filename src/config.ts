@@ -22,12 +22,14 @@ export function findConfig(root: string): { path: string; config: Config } | nul
   }
   const pj = join(root, 'package.json');
   if (existsSync(pj)) {
+    let pkg: { agentcop?: Config } | undefined;
     try {
-      const pkg = JSON.parse(readFileSync(pj, 'utf8')) as { agentcop?: Config };
-      if (pkg.agentcop) return { path: `${pj}#agentcop`, config: validate(pkg.agentcop, pj) };
+      pkg = JSON.parse(readFileSync(pj, 'utf8')) as { agentcop?: Config };
     } catch {
       /* invalid package.json is not our problem */
     }
+    // Validate outside the try, so mistakes in the "agentcop" block are reported, not swallowed.
+    if (pkg?.agentcop) return { path: `${pj}#agentcop`, config: validate(pkg.agentcop, pj) };
   }
   return null;
 }
