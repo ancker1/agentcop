@@ -32,6 +32,10 @@ vim.lsp.config('agentcop', {
 vim.lsp.enable('agentcop')
 ```
 
+## Install
+
+From the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=ancker1.agentcop), from [Open VSX](https://open-vsx.org/extension/ancker1/agentcop) (Cursor, Windsurf, VSCodium), or with `code --install-extension ancker1.agentcop`.
+
 ## Developing
 
 ```sh

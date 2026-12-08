@@ -5,7 +5,7 @@
 
 # agentcop
 
-[![npm](https://img.shields.io/npm/v/agentcop)](https://www.npmjs.com/package/agentcop) [![CI](https://github.com/ancker1/agentcop/actions/workflows/ci.yml/badge.svg)](https://github.com/ancker1/agentcop/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![npm](https://img.shields.io/npm/v/agentcop)](https://www.npmjs.com/package/agentcop) [![CI](https://github.com/ancker1/agentcop/actions/workflows/ci.yml/badge.svg)](https://github.com/ancker1/agentcop/actions/workflows/ci.yml) [![VS Code](https://img.shields.io/badge/VS%20Code-Marketplace-007ACC)](https://marketplace.visualstudio.com/items?itemName=ancker1.agentcop) [![Open VSX](https://img.shields.io/open-vsx/v/ancker1/agentcop?label=Open%20VSX)](https://open-vsx.org/extension/ancker1/agentcop) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 **A linter for the files that instruct your AI agents:** `CLAUDE.md`, `AGENTS.md`, skills, subagents, slash commands, Cursor rules and Copilot instructions, plus Claude Code's settings, hooks and `.mcp.json`.
 
@@ -104,7 +104,13 @@ The hook only runs on agent files (CLAUDE.md, AGENTS.md, skills, subagents, rule
 
 ## Editors
 
-`agentcop lsp` is a language server: it shows findings as you type, before you save, and offers agentcop's fixes as quick fixes. Point any LSP client at `npx --yes agentcop lsp` for Markdown and JSON files. A VS Code extension that wraps it is in [editors/vscode](editors/vscode) (not on the Marketplace yet), with a Neovim example.
+The **agentcop extension** shows findings as you type, before you save, and offers agentcop's fixes as quick fixes. Install it from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=ancker1.agentcop), or from [Open VSX](https://open-vsx.org/extension/ancker1/agentcop) for Cursor, Windsurf and VSCodium:
+
+```sh
+code --install-extension ancker1.agentcop
+```
+
+It needs Node 22.18 or later. Other editors can run the same language server, `npx --yes agentcop lsp`, for Markdown and JSON files; [editors/vscode](editors/vscode) has a Neovim example.
 
 ## CI
 
