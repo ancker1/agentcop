@@ -278,7 +278,7 @@ Repeated text costs tokens twice and drifts apart when only one copy gets update
 
 Relative markdown links must point to files that exist.
 
-Skills and instruction files point the agent at other files ("see [the API guide](docs/api.md)"). When the target was moved or deleted, the agent either wastes turns searching or carries on without the guidance.
+Skills and instruction files point the agent at other files ("see [the API guide](docs/api.md)"). When the target was moved or deleted, the agent either wastes turns searching or carries on without the guidance. In a repo's own files, a link that works from the repo root is accepted, since agents resolve paths from there, and so is a file generated from a template next to it (`x.md.j2`).
 
 Example that triggers it:
 
@@ -320,7 +320,7 @@ Architecture: @docs/architecture.md
 
 Commands like `npm run X`, `pnpm X` or `make X` must refer to scripts and targets that exist.
 
-Telling the agent to run `npm run test:unit` after the script was renamed sends it on a detour: it runs the command, reads the error, then searches package.json for the real name. Scripts are checked against the nearest package.json, and make targets against the root Makefile. Skills shipped in plugins are skipped, since they describe other people's projects.
+Telling the agent to run `npm run test:unit` after the script was renamed sends it on a detour: it runs the command, reads the error, then searches package.json for the real name. Scripts are checked against the package.json files from the file's folder up to the root, and make targets against the Makefiles there; a name that some other package or Makefile in the repo defines is accepted. Comments in code blocks are ignored. Skills shipped in plugins are skipped, since they describe other people's projects.
 
 Example that triggers it:
 

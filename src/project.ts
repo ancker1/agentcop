@@ -10,7 +10,8 @@ const SKIP_DIRS = new Set([
 ]);
 /** Test data: agent files in here are inputs to tests, not instructions. They still count when checking paths. */
 const FIXTURE_DIRS = new Set(['fixtures', '__fixtures__', 'testdata', 'test-data', '__snapshots__']);
-const HIDDEN_ALLOWED =new Set(['.claude', '.cursor', '.github', '.claude-plugin']);
+// .agents/skills is the shared, tool-neutral skills folder; .claude/skills is often a symlink to it.
+const HIDDEN_ALLOWED = new Set(['.claude', '.cursor', '.github', '.claude-plugin', '.agents']);
 const INSTRUCTION_NAMES = new Set(['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'AGENTS.override.md', 'GEMINI.md', '.cursorrules', '.windsurfrules']);
 
 const toPosix = (p: string) => p.split(sep).join('/');
@@ -127,8 +128,31 @@ function detectPackageManager(root: string): PackageManager | null | undefined {
   return found.size === 1 ? [...found][0]! : found.size > 1 ? null : undefined;
 }
 
+const MAKEFILES = ['Makefile', 'makefile', 'GNUmakefile'];
+
+/**
+ * A git symlink checked out without symlink support (Windows with `core.symlinks=false`) is a small
+ * file holding the link's target path. Returns that target, relative to the stub's folder, or undefined.
+ */
+export function symlinkStubTarget(abs: string, text?: string): string | undefined {
+  let t = text;
+  if (t === undefined) {
+    try {
+      const st = statSync(abs);
+      if (!st.isFile() || st.size === 0 || st.size > 300) return undefined;
+      t = readFileSync(abs, 'utf8');
+    } catch {
+      return undefined;
+    }
+  }
+  if (t.length > 300 || /\r?\n./.test(t)) return undefined;
+  const target = t.trim();
+  if (!/^[\w.][\w.\-/]*$/.test(target) || !/[./]/.test(target)) return undefined;
+  return existsSync(join(dirname(abs), target)) ? target : undefined;
+}
+
 function readMakeTargets(root: string): Set<string> | null {
-  for (const name of ['Makefile', 'makefile', 'GNUmakefile']) {
+  for (const name of MAKEFILES) {
     const p = join(root, name);
     if (!existsSync(p)) continue;
     const targets = new Set<string>();
@@ -174,21 +198,43 @@ export function loadProject(rootArg: string, opts: LoadOptions = {}): Project {
     } catch {
       continue;
     }
+    // A CLAUDE.md symlinked to AGENTS.md, checked out as a stub: the target is linted in its own right.
+    if (symlinkStubTarget(abs, text)) continue;
     const file = makeFile(p, abs, kind, text);
     file.alwaysLoaded = isAlwaysLoaded(file);
     files.push(file);
   }
 
   const existsCache = new Map<string, boolean>();
-  const exists = (p: string) => {
+  const exists = (p: string, depth = 0): boolean => {
     const abs = isAbsolute(p) ? p : join(root, p);
     let v = existsCache.get(abs);
     if (v === undefined) {
-      v = existsSync(abs);
+      v = existsSync(abs) || (depth < 4 && existsThroughStub(abs, depth));
       existsCache.set(abs, v);
     }
     return v;
   };
+  /** Resolves a path whose folder is a symlink checked out as a stub file (`.claude/skills` → `../.agents/skills`). */
+  const existsThroughStub = (abs: string, depth: number): boolean => {
+    const rel = relative(root, abs);
+    if (rel.startsWith('..') || isAbsolute(rel)) return false;
+    const parts = rel.split(sep);
+    for (let i = 1; i < parts.length; i++) {
+      const prefix = join(root, ...parts.slice(0, i));
+      if (existsSync(prefix) && statSync(prefix).isDirectory()) continue;
+      const target = symlinkStubTarget(prefix);
+      return target !== undefined && exists(join(dirname(prefix), target, ...parts.slice(i)), depth + 1);
+    }
+    return false;
+  };
+
+  const makeCache = new Map<string, Set<string> | null>();
+  const makeIn = (dir: string) => {
+    if (!makeCache.has(dir)) makeCache.set(dir, readMakeTargets(join(root, dir)));
+    return makeCache.get(dir)!;
+  };
+  let allMakeTargets: Set<string> | undefined;
 
   let index: Map<string, string[]> | undefined;
   const pmCache = new Map<string, PackageManager | null | undefined>();
@@ -263,7 +309,27 @@ export function loadProject(rootArg: string, opts: LoadOptions = {}): Project {
       const last = t.split('/').pop()!;
       return (index.get(last) ?? []).some((p) => p === t || p.endsWith(`/${t}`));
     },
-    makeTargets: readMakeTargets(root),
+    makeTargetsFor: (dir: string) => {
+      let merged: Set<string> | null = null;
+      for (const d of ancestors(toPosix(dir))) {
+        const t = makeIn(d);
+        if (t) merged = new Set([...(merged ?? []), ...t]);
+      }
+      return merged;
+    },
+    makeTargetAnywhere: (name: string) => {
+      if (!allMakeTargets) {
+        index ??= buildPathIndex(root);
+        allMakeTargets = new Set();
+        for (const m of MAKEFILES) {
+          for (const p of index.get(m) ?? []) {
+            if (p.split('/').some((s) => FIXTURE_DIRS.has(s))) continue;
+            for (const t of makeIn(dirname(p) === '.' ? '' : dirname(p)) ?? []) allMakeTargets.add(t);
+          }
+        }
+      }
+      return allMakeTargets.has(name);
+    },
     packageManager: detectPackageManager(root) ?? null,
     packageManagerFor: (dir: string) => {
       for (const d of ancestors(toPosix(dir))) {

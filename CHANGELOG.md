@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.2
+
+Checked against 23 more popular repos (React, VS Code, Next.js, Grafana, Storybook and others). Every false positive found there is fixed and has a regression test.
+
+- Skills in `.agents/skills/`, the shared cross-tool folder, are now linted. Repos that symlink `.claude/skills` to it were not checked at all before.
+- Symlinks checked out as small text files (Windows without symlink support) are followed, and a `CLAUDE.md` stub pointing at `AGENTS.md` is not linted twice.
+- `unknown-script`: make targets are checked against the Makefile next to the file and every Makefile in the repo, not only the root one. Comments in code blocks, pnpm's own commands (`pnpm dedupe`) and script families (`npm run watch:*`) are no longer read as missing scripts.
+- `broken-link`: accepts links that work from the repo root, files generated from a template next to them (`x.md.j2`), angle-bracket targets with parentheses, and skips site URLs (`/docs/app/glossary`), GitHub-relative links (`../blob/main/…`) and placeholders.
+- `broken-path-reference`: skips paths in another package or repo ("inside that installed package") and other tools' instruction files named in a list.
+
 ## 0.1.1
 
 - `duplicate-content` no longer offers `--fix` for repeats within a file. Deleting a copy could remove a step from an alternative path, as in Anthropic's `doc-coauthoring` skill.

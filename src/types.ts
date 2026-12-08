@@ -61,8 +61,10 @@ export interface Project {
   scriptAnywhere(name: string): boolean;
   /** True if any package.json in the repo depends on or provides a binary with this name. */
   binAnywhere(name: string): boolean;
-  /** Targets of a root Makefile, or null if there is none. */
-  makeTargets: Set<string> | null;
+  /** Targets of the Makefiles from `dir` up to the root, nearest first, or null if there are none. */
+  makeTargetsFor(dir: string): Set<string> | null;
+  /** True if any Makefile in the repo has this target (the agent may `cd` into that folder first). */
+  makeTargetAnywhere(name: string): boolean;
   packageManager: PackageManager | null;
   /** The package manager of the nearest folder (from `dir` up to the root) that declares one. */
   packageManagerFor(dir: string): PackageManager | null;

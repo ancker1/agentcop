@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { check, fixed, skill } from './helpers.ts';
+import { check, fixed, repo, skill } from './helpers.ts';
+import { lint } from '../src/lint.ts';
+
+const lintCount = (files: Record<string, string>) => lint(repo(files)).files.length;
 
 const goodDesc = 'description: Fill and merge PDF forms. Use when the user mentions a .pdf file or a form.';
 
@@ -609,5 +612,94 @@ describe('relative paths (corpus check after second review)', () => {
       'plugins/p/skills/s/SKILL.md': skill('name: s', 'Write the key to `./protect.key`.'),
     };
     expect(check('broken-path-reference', files)).toEqual([]);
+  });
+});
+
+// Each case is the shape of a false positive seen on a popular repo in December 2026.
+describe('third corpus regressions', () => {
+  const pkg = (scripts: Record<string, string>) => JSON.stringify({ scripts });
+  it('checks make targets against the Makefile next to the file (langgenius/dify)', () => {
+    const files = {
+      Makefile: 'type-check:\n\techo\n',
+      'agent/Makefile': 'fix:\n\techo\ntypecheck:\n\techo\n',
+      'agent/AGENTS.md': '- Fix: `make fix`\n- Types: `make typecheck`\n- Missing: `make nope`\n',
+    };
+    expect(check('unknown-script', files).map((f) => f.line)).toEqual([3]);
+  });
+  it('ignores comments in code blocks (mui, expo, posthog)', () => {
+    const files = {
+      'package.json': pkg({ build: 'x' }),
+      'pnpm-lock.yaml': '',
+      'CLAUDE.md': '```sh\n# note no `--`, pnpm forwards args directly\nX=$(node -p 1)  # a pnpm on PATH can be newer\npnpm build\npnpm nope\n```\n',
+    };
+    expect(check('unknown-script', files).map((f) => f.line)).toEqual([5]);
+  });
+  it("knows pnpm's own commands and script families (expo, vscode)", () => {
+    const files = { 'package.json': pkg({ watch: 'x' }), 'CLAUDE.md': 'Run `pnpm dedupe`.\n\n- `pnpm run watch:*`: watch modes\n- `npm run test:<name>`\n' };
+    expect(check('unknown-script', files)).toEqual([]);
+  });
+  it('follows folder symlinks checked out as stub files (TanStack/router, posthog)', () => {
+    const files = {
+      '.agents/skills/bench/SKILL.md': '---\nname: bench\ndescription: Run the benchmarks. Use when asked to benchmark.\n---\n\nRun it.\n',
+      '.claude/skills': '../.agents/skills',
+      'AGENTS.md': 'See [bench](.claude/skills/bench/SKILL.md) and [gone](.claude/skills/gone/SKILL.md).\n',
+      'CLAUDE.md': 'AGENTS.md',
+    };
+    const f = check('broken-link', files);
+    expect(f.map((x) => x.message)).toEqual(['Link target `.claude/skills/gone/SKILL.md` does not exist.']);
+  });
+  it('does not lint a CLAUDE.md that is a symlink stub', () => {
+    const files = { 'AGENTS.md': 'Use pnpm.\n', 'CLAUDE.md': 'AGENTS.md' };
+    expect(check('skill-description', files)).toEqual([]);
+    expect(lintCount(files)).toBe(1);
+  });
+  it('accepts links written from the repo root in repo files (posthog)', () => {
+    const files = {
+      '.agents/code-style.md': '',
+      '.claude/agents/reviewer.md': '---\nname: reviewer\ndescription: Reviews code. Use when asked for a review.\n---\n\nRead [style](.agents/code-style.md) and [index](index.ts).\n',
+    };
+    expect(check('broken-link', files).map((f) => f.message)).toEqual(['Link target `index.ts` does not exist.']);
+  });
+  it('accepts files generated from a template next to them (posthog)', () => {
+    const files = { 'skills/q/references/models.md.j2': '', 'skills/q/SKILL.md': '---\nname: q\ndescription: Query data. Use when asked to query.\n---\n\nSee [models](./references/models.md) and `references/models.md`.\n' };
+    expect(check('broken-link', files)).toEqual([]);
+    expect(check('broken-path-reference', files)).toEqual([]);
+  });
+  it('skips paths in another package or repo, and other tools\' file names (next.js, zed)', () => {
+    const files = {
+      'docs/x.md': '',
+      'crates/a/b.rs': '',
+      'AGENTS.md': [
+        'Read `docs/README.md` inside that installed package first.',
+        'In the Turborepo source repository, it is in `crates/turborepo-cli/src/agent.rs`.',
+        '- `.github/copilot-instructions.md`',
+        'Handlers live in `crates/a/missing.rs`.',
+      ].join('\n') + '\n',
+    };
+    expect(check('broken-path-reference', files).map((f) => f.line)).toEqual([4]);
+  });
+});
+
+describe('third corpus regressions, part 2', () => {
+  it('lints skills in .agents/skills (posthog, lobe-chat)', () => {
+    const files = { '.agents/skills/ci/SKILL.md': '---\nname: ci\ndescription: x\n---\n\nRun it.\n' };
+    expect(check('skill-description', files)).toHaveLength(1);
+  });
+  it('skips site URLs and placeholders in links (next.js, posthog, prisma)', () => {
+    const files = { 'CLAUDE.md': 'See [hydration](/docs/app/guides/preventing-flash), [exp](/experiments/42), [x](...) and [api](/docs/api.md).\n' };
+    expect(check('broken-link', files).map((f) => f.message)).toEqual(['Link target `/docs/api.md` does not exist.']);
+  });
+});
+
+describe('third corpus regressions, part 3', () => {
+  it('reads angle-bracket link targets with parentheses (lobe-chat)', () => {
+    const files = { 'src/app/(backend)/api/x.ts': '', 'CLAUDE.md': 'See [workflows](<src/app/(backend)/api/>) and [gone](<src/app/(backend)/old/>).\n' };
+    expect(check('broken-link', files).map((f) => f.message)).toEqual(['Link target `src/app/(backend)/old/` does not exist.']);
+  });
+  it('skips links relative to a GitHub page (n8n)', () => {
+    expect(check('broken-link', { 'CLAUDE.md': 'Read [guidelines](../blob/master/CONTRIBUTING.md#community).\n' })).toEqual([]);
+  });
+  it('skips placeholder link targets with spaces (n8n)', () => {
+    expect(check('broken-link', { 'CLAUDE.md': 'Link it as [TEAM-1](<ticket url>).\n' })).toEqual([]);
   });
 });

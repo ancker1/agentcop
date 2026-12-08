@@ -59,7 +59,7 @@ That's an excerpt from [`examples/messy-repo`](examples/messy-repo). Every findi
 
 It finds the files for Claude Code, Codex and other `AGENTS.md` readers, the Agent Skills standard, Cursor, GitHub Copilot, Gemini CLI and Windsurf.
 
-**Built to be trusted.** Before release, agentcop was run on 25 popular open-source repos, including Bun, Playwright, n8n, Sentry, Codex and Anthropic's skills, and tuned until every error it reported there was a real bug. When a check isn't sure, it stays quiet. The bugs it found are real too: its fix for [Playwright's skill frontmatter](https://github.com/microsoft/playwright/pull/44592) was merged upstream.
+**Built to be trusted.** agentcop is run on 48 popular open-source repos, including React, VS Code, Next.js, Bun, Playwright and Anthropic's skills, and tuned until every error it reported there was a real bug. When a check isn't sure, it stays quiet. The bugs it found are real too: its fix for [Playwright's skill frontmatter](https://github.com/microsoft/playwright/pull/44592) was merged upstream.
 
 ## Usage
 
@@ -93,7 +93,7 @@ jobs:
           min-score: 80     # optional
 ```
 
-For [pre-commit](https://pre-commit.com), add `repo: https://github.com/ancker1/agentcop` with `rev: v0.1.1` and hook `id: agentcop`. Anywhere else, `npx agentcop` exits non-zero on errors, and `-f json` or `-f sarif` give machine-readable output.
+For [pre-commit](https://pre-commit.com), add `repo: https://github.com/ancker1/agentcop` with `rev: v0.1.2` and hook `id: agentcop`. Anywhere else, `npx agentcop` exits non-zero on errors, and `-f json` or `-f sarif` give machine-readable output.
 
 ## Configuration
 

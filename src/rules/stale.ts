@@ -11,7 +11,8 @@ function resolveFrom(file: AgentFile, target: string): string {
   return posix.normalize(posix.join(fileDir(file) || '.', target));
 }
 
-const LINK_RE = /!?\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+["'(][^)]*)?\)/g;
+// `[x](<../src/app/(backend)/api/>)`: an angle-bracket destination may hold spaces and parentheses.
+const LINK_RE = /!?\[[^\]]*\]\(\s*(?:<([^>\n]+)>|([^)\s>]+))(?:\s+["'(][^)]*)?\)/g;
 const REF_DEF_RE = /^\s{0,3}\[[^\]]+\]:\s*<?(\S+?)>?(?:\s|$)/;
 
 export const brokenLink: Rule = {
@@ -21,7 +22,7 @@ export const brokenLink: Rule = {
     severity: 'error',
     description: 'Relative markdown links must point to files that exist.',
     rationale:
-      'Skills and instruction files point the agent at other files ("see [the API guide](docs/api.md)"). When the target was moved or deleted, the agent either wastes turns searching or carries on without the guidance.',
+      'Skills and instruction files point the agent at other files ("see [the API guide](docs/api.md)"). When the target was moved or deleted, the agent either wastes turns searching or carries on without the guidance. In a repo\'s own files, a link that works from the repo root is accepted, since agents resolve paths from there, and so is a file generated from a template next to it (`x.md.j2`).',
     example: 'See [deployment](docs/deploy.md) before releasing.',
   },
   check({ project, report }) {
@@ -31,11 +32,17 @@ export const brokenLink: Rule = {
         const targets: { t: string; col: number }[] = [];
         LINK_RE.lastIndex = 0;
         let m: RegExpExecArray | null;
-        while ((m = LINK_RE.exec(stripped))) targets.push({ t: m[1]!, col: m.index + 1 });
+        while ((m = LINK_RE.exec(stripped))) targets.push({ t: (m[1] ?? m[2])!, col: m.index + 1 });
         const def = REF_DEF_RE.exec(stripped);
         if (def) targets.push({ t: def[1]!, col: 1 });
         for (const { t, col } of targets) {
-          if (/^[a-z][a-z0-9+.-]*:/i.test(t) || t.startsWith('#') || t.startsWith('//')) continue;
+          if (/^[a-z][a-z0-9+.-]*:/i.test(t) || t.startsWith('#') || t.startsWith('//') || /^\.{3,}$/.test(t)) continue;
+          // `/docs/app/glossary#prerendering`, `/experiments/42`: a site or app URL, not a file.
+          if (t.startsWith('/') && !/\.[A-Za-z0-9]{1,10}(?:[#?].*)?$/.test(t)) continue;
+          // `[TEAM-123](<ticket url>)`: words with spaces and no slash or extension are a placeholder.
+          if (/\s/.test(t) && !/[/.]/.test(t)) continue;
+          // `../blob/master/CONTRIBUTING.md`: relative to a GitHub page, not to the file.
+          if (/(?:^|\/)(?:blob|tree)\/[^/]+\//.test(t)) continue;
           // Templates: `[x](URL)`, `{track-id}`, or a line with `${LICENSE}` / `{{name}}` placeholders.
           if (/^(?:URL|URI|LINK|PATH|TODO|TBD|HREF)$/.test(t) ||/[{}]/.test(t.replace(/\$\{CLAUDE_[A-Z_]+\}/g, '')) || /\$\{(?!CLAUDE_)|\{\{/.test(text)) continue;
           // Claude Code substitutes these when it loads the skill.
@@ -53,7 +60,12 @@ export const brokenLink: Rule = {
           }
           const resolved = resolveFrom(f, path);
           if (resolved.startsWith('..')) continue;
-          if (!project.exists(resolved)) report({ file: f.path, line, column: col, message: `Link target \`${t}\` does not exist.` });
+          if (project.exists(resolved) || fromTemplate(project, resolved)) continue;
+          // Agents resolve paths from the working directory, so in a repo's own files a link written
+          // from the repo root (`[style](.agents/code-style.md)` in .claude/agents/) works for them.
+          const fromRoot = posix.normalize(path.replace(/^\/+/, ''));
+          if (isRepoSpecific(f) && !path.startsWith('..') && project.exists(fromRoot)) continue;
+          report({ file: f.path, line, column: col, message: `Link target \`${t}\` does not exist.` });
         }
       }
     }
@@ -65,6 +77,13 @@ const EXAMPLE_RE = /\be\.g\.|\bexamples?\b|\bfor instance\b|\bsuch as\b/i;
 // "Run `x.mjs` when it is on disk, else …" and "`dependabot.yml` (deleted)" name a path that may be missing on purpose.
 const OPTIONAL_RE =
   /\b(?:if|when|where)\s+(?:it\s+|one\s+|they\s+)?(?:is\s+|are\s+)?(?:on\s+disk|present|available|exists?|installed)\b|\((?:deleted|removed)\)|\b(?:was|were|been|is|are)\s+(?:now\s+)?(?:deleted|removed|gone)\b|\bno\s+longer\s+(?:exists?|there|present)\b|\bre-?add\b/i;
+// "Read `docs/README.md` inside that installed package", "In the Turborepo source repository, …": not this repo.
+const ELSEWHERE_RE = /\binstalled\s+package\b|\bsource\s+repo(?:sitory)?\b|\b(?:upstream|other|another)\s+repo(?:sitory)?\b|\binside\s+node_modules\b/i;
+// Other tools' instruction files, named when listing what a tool reads: `.github/copilot-instructions.md`.
+const AGENT_FILE_RE = /(?:^|\/)(?:AGENTS?\.md|CLAUDE\.md|GEMINI\.md|copilot-instructions\.md|\.cursorrules|\.windsurfrules|\.clinerules)$/;
+const TEMPLATE_EXTS = ['.j2', '.jinja', '.jinja2', '.tmpl', '.template', '.hbs', '.ejs', '.mustache'];
+/** True if the path is generated from a template next to it (`x.md` from `x.md.j2`). */
+const fromTemplate = (project: Project, p: string) => TEMPLATE_EXTS.some((e) => project.exists(p + e));
 const PLACEHOLDER_RE = /(^|\/)(path\/to|example|examples?-|foo|bar|baz|your|my[-_]|some[-_]|xxx)|YYYY|<[^>]+>/i;
 const GENERATED = new Set(['dist', 'build', 'out', 'coverage', 'node_modules', '.next', 'target', 'tmp', '.cache']);
 
@@ -110,10 +129,10 @@ export const brokenPathReference: Rule = {
       for (const { line, text } of proseLines(f)) {
         // "Example: `scripts/rotate_pdf.py`" illustrates a file, it doesn't point at one.
         if (EXAMPLE_RE.test(text)) continue;
-        if (OPTIONAL_RE.test(text)) continue;
+        if (OPTIONAL_RE.test(text) || ELSEWHERE_RE.test(text)) continue;
         for (const span of inlineCodeSpans(text)) {
           const p = span.content;
-          if (!PATH_RE.test(p) || PLACEHOLDER_RE.test(p)) continue;
+          if (!PATH_RE.test(p) || PLACEHOLDER_RE.test(p) || AGENT_FILE_RE.test(p)) continue;
           // An extension has a letter in it: `glm-5.4` and `Chrome/154.0.8037.0` are versions.
           if (!/\.[A-Za-z0-9]{0,9}[A-Za-z][A-Za-z0-9]{0,9}$/.test(p) && !p.endsWith('/')) continue;
           // `origin/main..HEAD` is a git range.
@@ -130,7 +149,7 @@ export const brokenPathReference: Rule = {
           // their own folder; repo files from their folder or any parent (monorepos write workspace-root paths).
           const bases = parentRel ? [fileDir(f)] : p.startsWith('./') ? [fileDir(f), ''] : isRepoSpecific(f) ? dirs : [fileDir(f)];
           const candidates = bases.map((d) => posix.normalize(d ? `${d}/${p}` : p).replace(/\/$/, ''));
-          if (candidates.some((c) => c.startsWith('..') || project.exists(c) || isIgnored(c, dirs))) continue;
+          if (candidates.some((c) => c.startsWith('..') || project.exists(c) || isIgnored(c, dirs) || fromTemplate(project, c))) continue;
           // Report only the "file moved" case: the path's top folder exists where the path would be
           // read from, yet nothing in the repo has this path, not even as the tail of a deeper path
           // (`api/x.ts` written for `packages/web/src/api/x.ts`, which the agent finds by searching).
@@ -180,7 +199,7 @@ export const brokenImport: Rule = {
 
 
 const WORKSPACE_FLAGS = /(\s|^)(-w|--workspace|--filter|-F|--prefix|-C|--dir|--cwd|-r|--recursive)(\s|=|$)/;
-const PNPM_BUILTINS = new Set('add install i remove rm uninstall update up upgrade list ls exec dlx create init publish pack link unlink outdated audit why store run test t start import rebuild prune patch patch-commit config env setup server deploy fetch licenses root bin help self-update approve-builds catalog'.split(' '));
+const PNPM_BUILTINS = new Set('add install i remove rm uninstall update up upgrade list ls exec dlx create init publish pack link unlink outdated audit why store run test t start import rebuild prune patch patch-commit patch-remove config env setup server deploy fetch licenses root bin help self-update approve-builds ignored-builds catalog dedupe doctor cache completion recursive sbom version login logout whoami view info owner dist-tag deprecate unpublish search docs'.split(' '));
 const YARN_BUILTINS = new Set('add install remove upgrade up init create dlx why workspaces workspace info config cache set version node exec run test start bin pack publish npm plugin rebuild unlink link import constraints dedupe explain search patch help'.split(' '));
 
 /** CLIs people run as `yarn x` / `pnpm x` from node_modules/.bin, even before `npm install`. */
@@ -206,9 +225,20 @@ function isBinary(project: Project, dir: string, name: string): boolean {
   return ancestors(dir).some((d) => project.exists(posix.join(d || '.', 'node_modules/.bin', name)));
 }
 
+/** `npm run watch:*` or `npm run test:<name>` names a family of scripts, not one. */
+function isFamily(m: RegExpExecArray): boolean {
+  const next = m.input[m.index + m[0].length] ?? '';
+  return m[0].endsWith(':') || next === '*' || next === '<' || next === '{';
+}
+
+/** A line of a code block without its shell comment: "# note no `--`, pnpm forwards args" is prose. */
+function withoutComment(text: string): string {
+  return text.replace(/(^|\s)#(?!!).*$/, '$1');
+}
+
 /** The parts of a line that are code: the whole line in a fenced block, else its inline code spans. */
 function codePieces(text: string, code: boolean): { s: string; off: number; prose?: boolean }[] {
-  return code ? [{ s: text, off: 0 }] : inlineCodeSpans(text).map((sp) => ({ s: sp.content, off: sp.start + text.slice(sp.start).indexOf(sp.content) }));
+  return code ? [{ s: withoutComment(text), off: 0 }] : inlineCodeSpans(text).map((sp) => ({ s: sp.content, off: sp.start + text.slice(sp.start).indexOf(sp.content) }));
 }
 
 function scriptUses(f: AgentFile): ScriptUse[] {
@@ -229,7 +259,7 @@ function scriptUses(f: AgentFile): ScriptUse[] {
     const whole = [{ s: text, off: 0 }];
     // Explicit `npm run x` is unambiguous anywhere; bare `pnpm x` only counts inside code ("a pnpm monorepo").
     const codeOnly = codePieces(text, code);
-    add(whole, /\b(npm|pnpm|yarn|bun)\s+run(?:-script)?\s+([A-Za-z0-9@][\w:.@/-]*)/g, (m) => m[1]!, (m) => m[2]!, (m) => !FILE_ARG.test(m[2]!));
+    add(whole, /\b(npm|pnpm|yarn|bun)\s+run(?:-script)?\s+([A-Za-z0-9@][\w:.@/-]*)/g, (m) => m[1]!, (m) => m[2]!, (m) => !FILE_ARG.test(m[2]!) && !isFamily(m));
     add(whole, /\bnpm\s+(test|t|start|stop|restart)\b/g, () => 'npm', (m) => (m[1] === 't' ? 'test' : m[1]!));
     add(codeOnly, /(?:^|[\s;&|(])pnpm\s+([a-z][\w:.-]*)/g, () => 'pnpm', (m) => m[1]!, (m) => !PNPM_BUILTINS.has(m[1]!), true);
     add(codeOnly, /(?:^|[\s;&|(])yarn\s+([a-z][\w:.-]*)/g, () => 'yarn', (m) => m[1]!, (m) => !YARN_BUILTINS.has(m[1]!), true);
@@ -258,7 +288,7 @@ export const unknownScript: Rule = {
     severity: 'error',
     description: 'Commands like `npm run X`, `pnpm X` or `make X` must refer to scripts and targets that exist.',
     rationale:
-      'Telling the agent to run `npm run test:unit` after the script was renamed sends it on a detour: it runs the command, reads the error, then searches package.json for the real name. Scripts are checked against the nearest package.json, and make targets against the root Makefile. Skills shipped in plugins are skipped, since they describe other people\'s projects.',
+      'Telling the agent to run `npm run test:unit` after the script was renamed sends it on a detour: it runs the command, reads the error, then searches package.json for the real name. Scripts are checked against the package.json files from the file\'s folder up to the root, and make targets against the Makefiles there; a name that some other package or Makefile in the repo defines is accepted. Comments in code blocks are ignored. Skills shipped in plugins are skipped, since they describe other people\'s projects.',
     example: 'Before committing, run `npm run lint:fix`.',
   },
   check({ project, report }) {
@@ -276,10 +306,11 @@ export const unknownScript: Rule = {
           report({ file: f.path, line: u.line, column: u.column, message: `\`${u.tool} ${u.tool === 'npm' && /^(test|start|stop|restart)$/.test(u.name) ? '' : 'run '}${u.name}\`: there is no \`${u.name}\` script in package.json.${guess ? ` Did you mean \`${guess}\`?` : ''}` });
         }
       }
-      if (project.makeTargets) {
+      const targets = project.makeTargetsFor(fileDir(f));
+      if (targets) {
         for (const u of makeUses(f)) {
-          if (project.makeTargets.has(u.name)) continue;
-          const guess = closest(u.name, [...project.makeTargets]);
+          if (targets.has(u.name) || project.makeTargetAnywhere(u.name)) continue;
+          const guess = closest(u.name, [...targets]);
           report({ file: f.path, line: u.line, column: u.column, message: `\`make ${u.name}\`: the Makefile has no \`${u.name}\` target.${guess ? ` Did you mean \`${guess}\`?` : ''}` });
         }
       }
