@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.3
+
+- **Where did it move?** `broken-link` and `broken-path-reference` now suggest where a missing file went, by finding the file with the same name whose folders match best. `--fix` rewrites the link when that file is the only one of its name in the repo. It finds the right file for the bugs fixed upstream in Astro and trigger.dev.
+- New rule `scope-matches-nothing`: Claude Code rule `paths`, Cursor `globs` and Copilot `applyTo` patterns that match no files, so the instructions never load. Each file is read the way its own tool reads it: Claude Code like `.gitignore` from the folder that holds `.claude/`, Copilot both as VS Code and as GitHub.com do, and Cursor from the nested folder or the root. It warns only when no reading matches, and adds an info note for an `applyTo` that works in VS Code but not on GitHub.com.
+- New rule `legacy-cursorrules` (info): suggests moving `.cursorrules` into `AGENTS.md` or `.cursor/rules/`.
+- **Claude Code plugin**: lints each agent file as Claude edits it and hands the problems back, plus an `/agentcop` skill. Install with `/plugin marketplace add ancker1/agentcop`. The hook is also available on its own as `agentcop hook`.
+- Markdown is now parsed with `mdast-util-from-markdown` instead of regular expressions, so links with nested brackets, titles or parentheses, code blocks indented in lists, and code spans across lines are read as the tools read them. Reference definitions are checked only when a link uses them.
+- Glob patterns are matched with picomatch, which adds `[abc]` brackets. A leading `/` in `ignore` patterns now anchors to the root, as in `.gitignore`.
+- **Requires Node 22.18 or later** (Node 20 is end of life). CI tests Node 22, 24 and 26, and the GitHub Action runs on Node 26.
+
 ## 0.1.2
 
 Checked against 23 more popular repos (React, VS Code, Next.js, Grafana, Storybook and others). Every false positive found there is fixed and has a regression test.

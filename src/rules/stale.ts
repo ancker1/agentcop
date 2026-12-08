@@ -1,9 +1,10 @@
 import { posix } from 'node:path';
-import { globToRegExp } from '../glob.ts';
+import { compileGlob } from '../glob.ts';
 import { findImports } from '../imports.ts';
 import { bodyLines, offsetOf, proseLines } from '../parse.ts';
 import { ancestors, fileDir, isRepoSpecific, unitOf } from '../project.ts';
-import { closest, inlineCodeSpans, stripInlineCode } from '../text.ts';
+import { blankSpans } from '../markdown.ts';
+import { closest, type Span } from '../text.ts';
 import type { AgentFile, PackageManager, Project, Rule } from '../types.ts';
 
 function resolveFrom(file: AgentFile, target: string): string {
@@ -11,62 +12,94 @@ function resolveFrom(file: AgentFile, target: string): string {
   return posix.normalize(posix.join(fileDir(file) || '.', target));
 }
 
-// `[x](<../src/app/(backend)/api/>)`: an angle-bracket destination may hold spaces and parentheses.
-const LINK_RE = /!?\[[^\]]*\]\(\s*(?:<([^>\n]+)>|([^)\s>]+))(?:\s+["'(][^)]*)?\)/g;
-const REF_DEF_RE = /^\s{0,3}\[[^\]]+\]:\s*<?(\S+?)>?(?:\s|$)/;
+/**
+ * Where a missing file probably moved: the file with the same name whose path shares the most
+ * trailing folders with the one written (`core/encryption.ts` → `runtime/src/internal/core/encryption.ts`).
+ * `unique` is true when it is the only file of that name in the repo, which makes it safe to fix.
+ */
+function movedTo(project: Project, written: string, within?: string): { path: string; unique: boolean } | undefined {
+  const parts = written.replace(/[#?].*$/, '').replace(/\/+$/, '').split('/').filter((s) => s && s !== '.' && s !== '..');
+  const name = parts.at(-1);
+  // A bare folder or extensionless name (`docs`, `README`) matches too much to guess.
+  if (!name || !/\.[A-Za-z0-9]+$/.test(name)) return undefined;
+  const all = project.pathsNamed(name);
+  if (all.length === 0) return undefined;
+  // `src/locking.ts` in a package's AGENTS.md means that package's src, not another package's.
+  const local = within ? all.filter((c) => c.startsWith(`${within}/`)) : [];
+  const candidates = local.length > 0 ? local : all;
+  const score = (c: string) => {
+    const cs = c.split('/');
+    let n = 0;
+    while (n < parts.length && n < cs.length && cs[cs.length - 1 - n] === parts[parts.length - 1 - n]) n++;
+    return n;
+  };
+  const scored = candidates.map((c) => ({ c, s: score(c) })).sort((a, b) => b.s - a.s);
+  if (scored.length > 1 && scored[0]!.s === scored[1]!.s) return undefined;
+  // `skills/gone/SKILL.md` is not `skills/bench/SKILL.md`: when a folder is written, it must match
+  // too, unless the file stayed inside the same package (`src/locking.ts` → `src/engine/locking.ts`).
+  if (parts.length > 1 && scored[0]!.s < 2 && local.length === 0) return undefined;
+  return { path: scored[0]!.c, unique: all.length === 1 };
+}
 
 export const brokenLink: Rule = {
   meta: {
     id: 'broken-link',
     category: 'stale',
     severity: 'error',
+    fixable: true,
     description: 'Relative markdown links must point to files that exist.',
     rationale:
-      'Skills and instruction files point the agent at other files ("see [the API guide](docs/api.md)"). When the target was moved or deleted, the agent either wastes turns searching or carries on without the guidance. In a repo\'s own files, a link that works from the repo root is accepted, since agents resolve paths from there, and so is a file generated from a template next to it (`x.md.j2`).',
+      'Skills and instruction files point the agent at other files ("see [the API guide](docs/api.md)"). When the target was moved or deleted, the agent either wastes turns searching or carries on without the guidance. In a repo\'s own files, a link that works from the repo root is accepted, since agents resolve paths from there, and so is a file generated from a template next to it (`x.md.j2`). When a file with the same name exists elsewhere, the message suggests it, and `--fix` rewrites the link if it is the only file of that name in the repo.',
     example: 'See [deployment](docs/deploy.md) before releasing.',
   },
   check({ project, report }) {
     for (const f of project.files) {
-      for (const { line, text } of proseLines(f)) {
-        const stripped = stripInlineCode(text);
-        const targets: { t: string; col: number }[] = [];
-        LINK_RE.lastIndex = 0;
-        let m: RegExpExecArray | null;
-        while ((m = LINK_RE.exec(stripped))) targets.push({ t: (m[1] ?? m[2])!, col: m.index + 1 });
-        const def = REF_DEF_RE.exec(stripped);
-        if (def) targets.push({ t: def[1]!, col: 1 });
-        for (const { t, col } of targets) {
-          if (/^[a-z][a-z0-9+.-]*:/i.test(t) || t.startsWith('#') || t.startsWith('//') || /^\.{3,}$/.test(t)) continue;
-          // `/docs/app/glossary#prerendering`, `/experiments/42`: a site or app URL, not a file.
-          if (t.startsWith('/') && !/\.[A-Za-z0-9]{1,10}(?:[#?].*)?$/.test(t)) continue;
-          // `[TEAM-123](<ticket url>)`: words with spaces and no slash or extension are a placeholder.
-          if (/\s/.test(t) && !/[/.]/.test(t)) continue;
-          // `../blob/master/CONTRIBUTING.md`: relative to a GitHub page, not to the file.
-          if (/(?:^|\/)(?:blob|tree)\/[^/]+\//.test(t)) continue;
-          // Templates: `[x](URL)`, `{track-id}`, or a line with `${LICENSE}` / `{{name}}` placeholders.
-          if (/^(?:URL|URI|LINK|PATH|TODO|TBD|HREF)$/.test(t) ||/[{}]/.test(t.replace(/\$\{CLAUDE_[A-Z_]+\}/g, '')) || /\$\{(?!CLAUDE_)|\{\{/.test(text)) continue;
-          // Claude Code substitutes these when it loads the skill.
-          const rootRel = (d: string) => (d ? `/${d}` : '');
-          let path = t
-            .replace(/\$\{CLAUDE_SKILL_DIR\}/g, rootRel(fileDir(f)))
-            .replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, rootRel(unitOf(project, f)))
-            .replace(/[#?].*$/, '');
-          if (path.includes('$')) continue;
-          if (!path) continue;
-          try {
-            path = decodeURIComponent(path);
-          } catch {
-            /* keep as written */
-          }
-          const resolved = resolveFrom(f, path);
-          if (resolved.startsWith('..')) continue;
-          if (project.exists(resolved) || fromTemplate(project, resolved)) continue;
-          // Agents resolve paths from the working directory, so in a repo's own files a link written
-          // from the repo root (`[style](.agents/code-style.md)` in .claude/agents/) works for them.
-          const fromRoot = posix.normalize(path.replace(/^\/+/, ''));
-          if (isRepoSpecific(f) && !path.startsWith('..') && project.exists(fromRoot)) continue;
-          report({ file: f.path, line, column: col, message: `Link target \`${t}\` does not exist.` });
+      // Links, images and reference definitions, as a CommonMark parser reads them: not in code, not in HTML comments.
+      for (const { target: t, line, column: col, targetOffset } of f.markdown.links) {
+        const text = f.lines[line - 1] ?? '';
+        if (/^[a-z][a-z0-9+.-]*:/i.test(t) || t.startsWith('#') || t.startsWith('//') || /^\.{3,}$/.test(t)) continue;
+        // `/docs/app/glossary#prerendering`, `/experiments/42`: a site or app URL, not a file.
+        if (t.startsWith('/') && !/\.[A-Za-z0-9]{1,10}(?:[#?].*)?$/.test(t)) continue;
+        // `[TEAM-123](<ticket url>)`: words with spaces and no slash or extension are a placeholder.
+        if (/\s/.test(t) && !/[/.]/.test(t)) continue;
+        // `../blob/master/CONTRIBUTING.md`: relative to a GitHub page, not to the file.
+        if (/(?:^|\/)(?:blob|tree)\/[^/]+\//.test(t)) continue;
+        // Templates: `[x](URL)`, `{track-id}`, or a line with `${LICENSE}` / `{{name}}` placeholders.
+        if (/^(?:URL|URI|LINK|PATH|TODO|TBD|HREF)$/.test(t) ||/[{}]/.test(t.replace(/\$\{CLAUDE_[A-Z_]+\}/g, '')) || /\$\{(?!CLAUDE_)|\{\{/.test(text)) continue;
+        // Claude Code substitutes these when it loads the skill.
+        const rootRel = (d: string) => (d ? `/${d}` : '');
+        let path = t
+          .replace(/\$\{CLAUDE_SKILL_DIR\}/g, rootRel(fileDir(f)))
+          .replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, rootRel(unitOf(project, f)))
+          .replace(/[#?].*$/, '');
+        if (path.includes('$')) continue;
+        if (!path) continue;
+        try {
+          path = decodeURIComponent(path);
+        } catch {
+          /* keep as written */
         }
+        const resolved = resolveFrom(f, path);
+        if (resolved.startsWith('..')) continue;
+        if (project.exists(resolved) || fromTemplate(project, resolved)) continue;
+        // Agents resolve paths from the working directory, so in a repo's own files a link written
+        // from the repo root (`[style](.agents/code-style.md)` in .claude/agents/) works for them.
+        const fromRoot = posix.normalize(path.replace(/^\/+/, ''));
+        if (isRepoSpecific(f) && !path.startsWith('..') && project.exists(fromRoot)) continue;
+        const moved = t.includes('$') ? undefined : movedTo(project, path);
+        if (!moved) {
+          report({ file: f.path, line, column: col, message: `Link target \`${t}\` does not exist.` });
+          continue;
+        }
+        const anchor = /[#?].*$/.exec(t)?.[0] ?? '';
+        const target = posix.relative(fileDir(f) || '.', moved.path) + (path.endsWith('/') ? '/' : '') + anchor;
+        report({
+          file: f.path,
+          line,
+          column: col,
+          message: `Link target \`${t}\` does not exist. Did you mean \`${target}\`?`,
+          fix: moved.unique && targetOffset >= 0 ? { start: targetOffset, end: targetOffset + t.length, text: target } : undefined,
+        });
       }
     }
   },
@@ -89,7 +122,7 @@ const GENERATED = new Set(['dist', 'build', 'out', 'coverage', 'node_modules', '
 
 /** True if `path` (relative to root) is ignored by a .gitignore in `dirs` (each relative to root). */
 function makeIgnoreCheck(project: Project) {
-  const cache = new Map<string, RegExp[]>();
+  const cache = new Map<string, ((path: string) => boolean)[]>();
   const patterns = (dir: string) => {
     if (!cache.has(dir)) {
       const text = project.read(dir ? `${dir}/.gitignore` : '.gitignore') ?? '';
@@ -99,7 +132,7 @@ function makeIgnoreCheck(project: Project) {
           .split(/\r?\n/)
           .map((l) => l.trim())
           .filter((l) => l && !l.startsWith('#') && !l.startsWith('!'))
-          .map((l) => globToRegExp(l.replace(/^\//, ''))),
+          .map((l) => compileGlob(l, 'gitignore')),
       );
     }
     return cache.get(dir)!;
@@ -108,7 +141,7 @@ function makeIgnoreCheck(project: Project) {
     dirs.some((d) => {
       if (d && !path.startsWith(`${d}/`)) return false;
       const rel = d ? path.slice(d.length + 1) : path;
-      return patterns(d).some((g) => g.test(rel));
+      return patterns(d).some((m) => m(rel));
     });
 }
 
@@ -126,23 +159,26 @@ export const brokenPathReference: Rule = {
     const isIgnored = makeIgnoreCheck(project);
     for (const f of project.files) {
       const dirs = ancestors(fileDir(f));
-      for (const { line, text } of proseLines(f)) {
+      for (const { line, text, code: spans } of proseLines(f)) {
         // "Example: `scripts/rotate_pdf.py`" illustrates a file, it doesn't point at one.
         if (EXAMPLE_RE.test(text)) continue;
         if (OPTIONAL_RE.test(text) || ELSEWHERE_RE.test(text)) continue;
-        for (const span of inlineCodeSpans(text)) {
+        for (const span of spans) {
           const p = span.content;
           if (!PATH_RE.test(p) || PLACEHOLDER_RE.test(p) || AGENT_FILE_RE.test(p)) continue;
           // An extension has a letter in it: `glm-5.4` and `Chrome/154.0.8037.0` are versions.
           if (!/\.[A-Za-z0-9]{0,9}[A-Za-z][A-Za-z0-9]{0,9}$/.test(p) && !p.endsWith('/')) continue;
           // `origin/main..HEAD` is a git range.
           if (/[^./]\.\.[^./]/.test(p)) continue;
+          // `android/.../ExpoUIModule.kt`, `src/…/index.ts`: shortened on purpose.
+          if (/(?:^|\/)(?:\.{3,}|…)(?:\/|$)/.test(p)) continue;
           // A bare one-word folder (`android/`, `docs/`) is too generic to resolve reliably.
           if (/^(\.\/)?[^/]+\/$/.test(p)) continue;
           if (/^[\w-]+\.(com|org|io|dev|net|ai|app|co)\//i.test(p)) continue;
           const clean = p.replace(/^\.\//, '').replace(/\/$/, '');
           const top = clean.split('/')[0]!;
-          if (GENERATED.has(top)) continue;
+          // `out/x64.debug/d8`, `../out/` (a build folder in a surrounding checkout): generated, not in the repo.
+          if (GENERATED.has(top) || GENERATED.has(clean.replace(/^(?:\.{1,2}\/)+/, '').split('/')[0]!)) continue;
           const parentRel = p.startsWith('../');
           // Where the path could be read from. `../x` is relative to the file. `./x` is relative to the
           // file or to the working directory (the repo root). Other paths: portable skills resolve from
@@ -166,7 +202,26 @@ export const brokenPathReference: Rule = {
             continue;
           }
           if (project.existsAnywhere(clean.replace(/^(\.\.\/)+/, ''))) continue;
-          report({ file: f.path, line, column: span.start + 1, message: `Path \`${p}\` does not exist. If it moved, update it; the agent will follow the old one.` });
+          // Suggest the moved file in the same style: relative to the file for `./` and `../` paths,
+          // else relative to the folder the path is read from (a package root in a monorepo).
+          const dotRel = parentRel || p.startsWith('./');
+          const base = dotRel ? fileDir(f) : (bases.find((d) => project.exists(d ? `${d}/${top}` : top)) ?? '');
+          const moved = movedTo(project, clean, base || undefined);
+          let suggestion: string | undefined;
+          if (moved) {
+            const rel = base ? posix.relative(base, moved.path) : moved.path;
+            suggestion = dotRel ? (rel.startsWith('.') ? rel : `./${rel}`) : rel.startsWith('..') ? moved.path : rel;
+            if (p.endsWith('/')) suggestion += '/';
+          }
+          const at = span.start + text.slice(span.start).indexOf(p);
+          const start = offsetOf(f, line) + at;
+          report({
+            file: f.path,
+            line,
+            column: span.start + 1,
+            message: `Path \`${p}\` does not exist.${suggestion ? ` Did you mean \`${suggestion}\`?` : ' If it moved, update it; the agent will follow the old one.'}`,
+            fix: suggestion && moved?.unique ? { start, end: start + p.length, text: suggestion } : undefined,
+          });
         }
       }
     }
@@ -237,13 +292,13 @@ function withoutComment(text: string): string {
 }
 
 /** The parts of a line that are code: the whole line in a fenced block, else its inline code spans. */
-function codePieces(text: string, code: boolean): { s: string; off: number; prose?: boolean }[] {
-  return code ? [{ s: withoutComment(text), off: 0 }] : inlineCodeSpans(text).map((sp) => ({ s: sp.content, off: sp.start + text.slice(sp.start).indexOf(sp.content) }));
+function codePieces(text: string, code: boolean, spans: readonly Span[]): { s: string; off: number; prose?: boolean }[] {
+  return code ? [{ s: withoutComment(text), off: 0 }] : spans.map((sp) => ({ s: sp.content, off: sp.start + text.slice(sp.start).indexOf(sp.content) }));
 }
 
 function scriptUses(f: AgentFile): ScriptUse[] {
   const uses: ScriptUse[] = [];
-  for (const { line, text, code } of bodyLines(f)) {
+  for (const { line, text, code, spans } of bodyLines(f)) {
     // Folder-tree diagrams (`├── package.json ← pnpm overrides`) are not commands.
     if (WORKSPACE_FLAGS.test(text) || /[├└│←→]/.test(text)) continue;
     const add =(pieces: { s: string; off: number }[], re: RegExp, tool: (m: RegExpExecArray) => string, name: (m: RegExpExecArray) => string, ok?: (m: RegExpExecArray) => boolean, bare = false) => {
@@ -258,7 +313,7 @@ function scriptUses(f: AgentFile): ScriptUse[] {
     };
     const whole = [{ s: text, off: 0 }];
     // Explicit `npm run x` is unambiguous anywhere; bare `pnpm x` only counts inside code ("a pnpm monorepo").
-    const codeOnly = codePieces(text, code);
+    const codeOnly = codePieces(text, code, spans);
     add(whole, /\b(npm|pnpm|yarn|bun)\s+run(?:-script)?\s+([A-Za-z0-9@][\w:.@/-]*)/g, (m) => m[1]!, (m) => m[2]!, (m) => !FILE_ARG.test(m[2]!) && !isFamily(m));
     add(whole, /\bnpm\s+(test|t|start|stop|restart)\b/g, () => 'npm', (m) => (m[1] === 't' ? 'test' : m[1]!));
     add(codeOnly, /(?:^|[\s;&|(])pnpm\s+([a-z][\w:.-]*)/g, () => 'pnpm', (m) => m[1]!, (m) => !PNPM_BUILTINS.has(m[1]!), true);
@@ -271,8 +326,8 @@ function makeUses(f: AgentFile): ScriptUse[] {
   const uses: ScriptUse[] = [];
   // Only at the start of a command, so "to make assertions" inside a code block is not read as make.
   const re = /(?:^\s*(?:\$\s+)?|(?:&&|\|\||;|\|)\s*)make\s+([a-z][\w.-]*)(?![\w=])/g;
-  for (const { line, text, code } of bodyLines(f)) {
-    for (const { s, off } of codePieces(text, code)) {
+  for (const { line, text, code, spans } of bodyLines(f)) {
+    for (const { s, off } of codePieces(text, code, spans)) {
       re.lastIndex = 0;
       let m: RegExpExecArray | null;
       while ((m = re.exec(s))) uses.push({ line, column: off + m.index + 1, name: m[1]!, tool: 'make' });
@@ -370,12 +425,12 @@ export const packageManagerMismatch: Rule = {
       const pm = project.packageManagerFor(fileDir(f));
       if (!pm) continue;
       const re = pm === 'npm' ? /\b(pnpm|yarn|bun)\s+(install|add|ci|run|test)\b((?:\s+(?!-)[^\s`'")&|;]+)*)/g : /\bnpm\s+(install|i|ci|run|test|t)\b((?:\s+(?!-)[^\s`'")&|;]+)*)/g;
-      for (const { line, text, code } of bodyLines(f)) {
+      for (const { line, text, code, spans } of bodyLines(f)) {
         if (/\s(-g|--global)\b/.test(text)) continue;
         // Code, plus prose that gives an order ("run npm install"). Prose like "a single npm install
         // updates the suite" describes, it doesn't instruct.
-        const pieces = codePieces(text, code);
-        if (!code) pieces.push({ s: stripInlineCode(text), off: 0, prose: true });
+        const pieces = codePieces(text, code, spans);
+        if (!code) pieces.push({ s: blankSpans(text, spans), off: 0, prose: true });
         for (const piece of pieces) {
           const { s, off } = piece;
           re.lastIndex = 0;

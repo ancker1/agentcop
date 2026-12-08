@@ -1,9 +1,10 @@
 import type { Rule } from '../types.ts';
 import { alwaysLoadedBudget, duplicateContent, fileTokenBudget } from './budget.ts';
 import { conflictingDirectives } from './consistency.ts';
+import { scopeMatchesNothing } from './scope.ts';
 import { dangerousInstruction, secret } from './safety.ts';
 import { brokenImport, brokenLink, brokenPathReference, packageManagerMismatch, unknownScript } from './stale.ts';
-import { emptyFile, frontmatterSyntax, invalidFieldValue, requiredFields, skillName, unknownFrontmatterField, unknownTool } from './structure.ts';
+import { emptyFile, legacyCursorrules, frontmatterSyntax, invalidFieldValue, requiredFields, skillName, unknownFrontmatterField, unknownTool } from './structure.ts';
 import { emphasisOveruse, vagueInstruction } from './style.ts';
 import { cursorRuleActivation, descriptionTrigger, overlappingDescriptions, skillDescription } from './triggering.ts';
 
@@ -15,10 +16,12 @@ export const rules: Rule[] = [
   invalidFieldValue,
   skillName,
   emptyFile,
+  legacyCursorrules,
   skillDescription,
   descriptionTrigger,
   overlappingDescriptions,
   cursorRuleActivation,
+  scopeMatchesNothing,
   fileTokenBudget,
   alwaysLoadedBudget,
   duplicateContent,

@@ -1,3 +1,5 @@
+import type { MarkdownInfo } from './markdown.ts';
+
 export type Severity = 'error' | 'warn' | 'info';
 
 /**
@@ -40,8 +42,10 @@ export interface AgentFile {
   bodyStartLine: number;
   /** The markdown body without frontmatter. */
   body: string;
-  /** True for lines inside fenced code blocks or frontmatter. Index 0 is line 1. */
+  /** True for lines inside code blocks or frontmatter. Index 0 is line 1. */
   isCode: boolean[];
+  /** The body parsed as CommonMark: code blocks, inline code and links with their positions. */
+  markdown: MarkdownInfo;
   /** Loaded into every session, so it costs tokens on every request. */
   alwaysLoaded: boolean;
 }
@@ -57,6 +61,10 @@ export interface Project {
   scriptsFor(fromDir: string): Record<string, string> | null;
   /** True if some file or folder in the repo is this path or ends with it (`api/x.ts` matches `src/api/x.ts`). */
   existsAnywhere(tail: string): boolean;
+  /** Paths (relative to root) of files and folders with this exact name, outside test fixtures. */
+  pathsNamed(name: string): string[];
+  /** Every file and folder path in the repo (relative to root), or undefined if the repo is too large to list. */
+  allPaths(): string[] | undefined;
   /** True if any package.json in the repo defines this script (the agent may `cd` into that package first). */
   scriptAnywhere(name: string): boolean;
   /** True if any package.json in the repo depends on or provides a binary with this name. */

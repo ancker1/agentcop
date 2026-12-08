@@ -1,5 +1,5 @@
 import { proseLines } from '../parse.ts';
-import { estimateTokens, stripInlineCode } from '../text.ts';
+import { estimateTokens } from '../text.ts';
 import type { Rule } from '../types.ts';
 
 const CAPS_RE = /\b(IMPORTANT|CRITICAL|CRUCIAL|MUST|NEVER|ALWAYS|ABSOLUTELY|REQUIRED|MANDATORY|NOT|EXTREMELY|STRICTLY|ONLY|WARNING|NON-NEGOTIABLE)\b/g;
@@ -22,8 +22,7 @@ export const emphasisOveruse: Rule = {
       const counts = new Map<string, number>();
       let first: { line: number; column: number } | null = null;
       let total = 0;
-      for (const { line, text } of proseLines(f)) {
-        const stripped = stripInlineCode(text);
+      for (const { line, prose: stripped } of proseLines(f)) {
         CAPS_RE.lastIndex = 0;
         let m: RegExpExecArray | null;
         while ((m = CAPS_RE.exec(stripped))) {
@@ -66,8 +65,7 @@ export const vagueInstruction: Rule = {
   },
   check({ project, report }) {
     for (const f of project.files) {
-      for (const { line, text } of proseLines(f)) {
-        const stripped = stripInlineCode(text);
+      for (const { line, prose: stripped } of proseLines(f)) {
         for (const [re, hint] of VAGUE) {
           const m = re.exec(stripped);
           if (m) report({ file: f.path, line, column: m.index + 1, message: `"${m[0]}" gives the agent nothing to act on. ${hint}` });

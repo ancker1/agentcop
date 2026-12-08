@@ -1,4 +1,6 @@
 import { parseDocument } from 'yaml';
+import { analyzeMarkdown, blankSpans } from './markdown.ts';
+import type { Span } from './text.ts';
 import type { AgentFile, FileKind, Frontmatter } from './types.ts';
 
 export function lineOffsets(text: string): number[] {
@@ -71,44 +73,26 @@ export function parseFrontmatter(lines: string[], lenient = false): Frontmatter 
   return { data: js as Record<string, unknown>, startLine: 1, endLine: end + 1, keyLines };
 }
 
-/** Marks lines inside fenced code blocks (``` or ~~~). */
-export function codeMask(lines: string[], from: number): boolean[] {
-  const mask = new Array<boolean>(lines.length).fill(false);
-  let fence: string | null = null;
-  for (let i = 0; i < lines.length; i++) {
-    if (i < from) {
-      mask[i] = true;
-      continue;
-    }
-    const m = /^\s{0,3}(`{3,}|~{3,})/.exec(lines[i]!);
-    if (fence) {
-      mask[i] = true;
-      if (m && m[1]![0] === fence[0] && m[1]!.length >= fence.length && lines[i]!.trim() === m[1]) fence = null;
-    } else if (m) {
-      mask[i] = true;
-      fence = m[1]!;
-    }
-  }
-  return mask;
-}
-
 export function makeFile(path: string, absPath: string, kind: FileKind, text: string): AgentFile {
   const normalized = text.replace(/\r\n/g, '\n');
   const lines = normalized.split('\n');
   const frontmatter = parseFrontmatter(lines, kind === 'cursor-rule');
   const bodyStart = frontmatter ? (frontmatter.endLine === -1 ? lines.length : frontmatter.endLine) : 0;
   const body = lines.slice(bodyStart).join('\n');
+  const offsets = lineOffsets(normalized);
+  const markdown = analyzeMarkdown(body, bodyStart + 1, offsets[bodyStart] ?? normalized.length);
   return {
     path,
     absPath,
     kind,
     text: normalized,
     lines,
-    lineOffsets: lineOffsets(normalized),
+    lineOffsets: offsets,
     frontmatter,
     bodyStartLine: bodyStart + 1,
     body,
-    isCode: codeMask(lines, bodyStart),
+    isCode: lines.map((_, i) => i < bodyStart || markdown.codeLines.has(i + 1)),
+    markdown,
     alwaysLoaded: false,
   };
 }
@@ -117,17 +101,28 @@ export function offsetOf(file: AgentFile, line: number, column = 1): number {
   return (file.lineOffsets[line - 1] ?? file.text.length) + column - 1;
 }
 
-/** Iterate body lines that are prose (not code, not frontmatter). Line numbers are 1-based. */
-export function* proseLines(file: AgentFile): Generator<{ line: number; text: string }> {
+/**
+ * Iterate body lines that are prose (not code, not frontmatter). Line numbers are 1-based.
+ * `code` holds the line's inline code spans; `prose` is the line with them blanked out, columns kept.
+ */
+export function* proseLines(file: AgentFile): Generator<{ line: number; text: string; code: Span[]; prose: string }> {
   for (let i = file.bodyStartLine - 1; i < file.lines.length; i++) {
-    if (!file.isCode[i]) yield { line: i + 1, text: file.lines[i]! };
+    if (file.isCode[i]) continue;
+    const text = file.lines[i]!;
+    const code = file.markdown.inlineCode.get(i + 1) ?? [];
+    yield { line: i + 1, text, code, prose: code.length ? blankSpans(text, code) : text };
   }
 }
 
+/** Inline code spans on a body line (1-based), from the parsed markdown. */
+export function codeSpans(file: AgentFile, line: number): Span[] {
+  return file.markdown.inlineCode.get(line) ?? [];
+}
+
 /** Iterate all body lines, code included. */
-export function* bodyLines(file: AgentFile): Generator<{ line: number; text: string; code: boolean }> {
+export function* bodyLines(file: AgentFile): Generator<{ line: number; text: string; code: boolean; spans: Span[] }> {
   for (let i = file.bodyStartLine - 1; i < file.lines.length; i++) {
-    yield { line: i + 1, text: file.lines[i]!, code: !!file.isCode[i] };
+    yield { line: i + 1, text: file.lines[i]!, code: !!file.isCode[i], spans: file.markdown.inlineCode.get(i + 1) ?? [] };
   }
 }
 

@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 import { fileDir } from './project.ts';
 import { proseLines } from './parse.ts';
-import { estimateTokens, stripInlineCode } from './text.ts';
+import { estimateTokens } from './text.ts';
 import type { AgentFile, Project } from './types.ts';
 
 export interface ImportRef {
@@ -24,8 +24,7 @@ const IMPORT_RE = /(^|[\s(])@((?:~\/|\.{1,2}\/|\/)?[A-Za-z0-9_.-]+(?:\/[A-Za-z0-
 export function findImports(file: AgentFile): ImportRef[] {
   if (!supportsImports(file)) return [];
   const refs: ImportRef[] = [];
-  for (const { line, text } of proseLines(file)) {
-    const stripped = stripInlineCode(text);
+  for (const { line, prose: stripped } of proseLines(file)) {
     IMPORT_RE.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = IMPORT_RE.exec(stripped))) {

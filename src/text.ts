@@ -45,26 +45,6 @@ export interface Span {
   content: string;
 }
 
-/** Inline code spans in one line of markdown (single or multiple backticks). */
-export function inlineCodeSpans(line: string): Span[] {
-  const spans: Span[] = [];
-  const re = /(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(line))) {
-    spans.push({ start: m.index, end: m.index + m[0].length, content: m[2]!.trim() });
-  }
-  return spans;
-}
-
-/** Replace inline code spans with spaces so columns stay the same. */
-export function stripInlineCode(line: string): string {
-  let out = line;
-  for (const s of inlineCodeSpans(line)) {
-    out = out.slice(0, s.start) + ' '.repeat(s.end - s.start) + out.slice(s.end);
-  }
-  return out;
-}
-
 const STOP = new Set(
   'a an and are as at be by can do for from has have how i if in into is it its of on or that the their them then this to use used uses using via was when whenever which while will with you your user users skill skills agent agents file files any all also should would'.split(
     ' ',

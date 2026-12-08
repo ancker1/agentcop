@@ -1,6 +1,6 @@
 import { alwaysLoadedContext } from '../imports.ts';
 import { proseLines } from '../parse.ts';
-import { estimateTokens, formatTokens, stripInlineCode } from '../text.ts';
+import { estimateTokens, formatTokens } from '../text.ts';
 import { posix } from 'node:path';
 import { unitOf } from '../project.ts';
 import type { AgentFile, Rule } from '../types.ts';
@@ -115,24 +115,28 @@ function blocks(file: AgentFile, minChars: number): Block[] {
   };
   let last = 0;
   let inComment = false;
-  for (const { line, text } of proseLines(file)) {
+  for (const { line, text, prose } of proseLines(file)) {
     // HTML comments (license headers, notes to maintainers) are not read as instructions.
     // Markers are searched with inline code blanked out, so "`<!--`" in a sentence is not a comment.
     let t = text;
+    let b = prose;
     if (inComment) {
-      const close = stripInlineCode(t).indexOf('-->');
+      const close = b.indexOf('-->');
       if (close < 0) continue;
       t = t.slice(close + 3);
+      b = b.slice(close + 3);
       inComment = false;
     }
-    for (let open = stripInlineCode(t).indexOf('<!--'); open >= 0; open = stripInlineCode(t).indexOf('<!--')) {
-      const close = stripInlineCode(t).indexOf('-->', open + 4);
+    for (let open = b.indexOf('<!--'); open >= 0; open = b.indexOf('<!--')) {
+      const close = b.indexOf('-->', open + 4);
       if (close < 0) {
         t = t.slice(0, open);
+        b = b.slice(0, open);
         inComment = true;
         break;
       }
       t = t.slice(0, open) + t.slice(close + 3);
+      b = b.slice(0, open) + b.slice(close + 3);
     }
     t = t.trim();
     if (t === '' && text.trim() !== '') {

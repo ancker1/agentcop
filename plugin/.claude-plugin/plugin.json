@@ -1,0 +1,10 @@
+{
+  "name": "agentcop",
+  "version": "0.1.3",
+  "description": "Lints CLAUDE.md, AGENTS.md, skills, subagents and rules as Claude edits them, and hands the problems back so Claude fixes them.",
+  "author": { "name": "ancker1", "url": "https://github.com/ancker1" },
+  "homepage": "https://github.com/ancker1/agentcop",
+  "repository": "https://github.com/ancker1/agentcop",
+  "license": "MIT",
+  "keywords": ["lint", "claude-md", "agents-md", "skills"]
+}

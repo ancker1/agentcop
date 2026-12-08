@@ -1,0 +1,12 @@
+{
+  "name": "agentcop",
+  "description": "agentcop: a linter for AI agent instruction files",
+  "owner": { "name": "ancker1", "url": "https://github.com/ancker1" },
+  "plugins": [
+    {
+      "name": "agentcop",
+      "source": "./plugin",
+      "description": "Lints CLAUDE.md, AGENTS.md, skills, subagents and rules as Claude edits them, and hands the problems back so Claude fixes them."
+    }
+  ]
+}

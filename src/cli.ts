@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { CONFIG_FILES, ConfigError, findConfig, loadConfigFile, STARTER_CONFIG } from './config.ts';
 import { colors, formatJson, formatPretty, formatSarif } from './formatters.ts';
+import { runHook } from './hook.ts';
 import { lint } from './lint.ts';
 import { rules } from './rules/index.ts';
 import { badgeMarkdown } from './score.ts';
@@ -16,6 +17,7 @@ Usage
   agentcop [dir]              Lint every agent file under dir (default: .)
   agentcop <files...>         Lint only these files (for pre-commit hooks)
   agentcop init               Write a starter agentcop.config.json
+  agentcop hook               Claude Code hook: lint the file in the PostToolUse JSON on stdin
 
 Options
   -f, --format <name>    pretty (default), json or sarif
@@ -81,6 +83,17 @@ export function main(argv: string[]): number {
       process.stdout.write(`${r.meta.id.padEnd(width)}  ${r.meta.severity.padEnd(5)}  ${r.meta.fixable ? 'fix' : '   '}  ${c.dim(r.meta.description)}\n`);
     }
     return 0;
+  }
+
+  if (positionals[0] === 'hook') {
+    // A hook must never block an edit: any failure is silent.
+    try {
+      const { code, stderr } = runHook(readFileSync(0, 'utf8'));
+      if (stderr) process.stderr.write(stderr);
+      return code;
+    } catch {
+      return 0;
+    }
   }
 
   if (positionals[0] === 'init') {

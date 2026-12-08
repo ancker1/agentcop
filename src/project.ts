@@ -1,10 +1,10 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { globToRegExp, matchesAny } from './glob.ts';
+import { compileGlob } from './glob.ts';
 import { makeFile } from './parse.ts';
 import type { AgentFile, FileKind, PackageManager, Project } from './types.ts';
 
-const SKIP_DIRS = new Set([
+export const SKIP_DIRS = new Set([
   'node_modules', '.git', 'dist', 'build', 'out', 'coverage', '.next', '.nuxt', 'vendor', 'target',
   '.venv', 'venv', '__pycache__', '.turbo', '.cache', '.idea', '.vscode-test',
 ]);
@@ -56,7 +56,9 @@ function isAlwaysLoaded(file: AgentFile): boolean {
   }
 }
 
-function walk(root: string, dir: string, ignore: RegExp[], out: string[], depth: number): void {
+type PathTest = (path: string) => boolean;
+
+function walk(root: string, dir: string, ignore: PathTest[], out: string[], depth: number): void {
   if (depth > 14) return;
   let entries: import('node:fs').Dirent[];
   try {
@@ -66,7 +68,7 @@ function walk(root: string, dir: string, ignore: RegExp[], out: string[], depth:
   }
   for (const e of entries) {
     const rel = dir ? `${dir}/${e.name}` : e.name;
-    if (matchesAny(rel, ignore)) continue;
+    if (ignore.some((m) => m(rel))) continue;
     if (e.isDirectory()) {
       if (SKIP_DIRS.has(e.name) || FIXTURE_DIRS.has(e.name)) continue;
       if (e.name.startsWith('.') && !HIDDEN_ALLOWED.has(e.name)) continue;
@@ -83,7 +85,14 @@ function walk(root: string, dir: string, ignore: RegExp[], out: string[], depth:
  * Every file and folder in the repo (not just agent files), keyed by last path segment, so a
  * path like `api/routes.ts` can be looked up as the tail of `packages/web/src/api/routes.ts`.
  */
-function buildPathIndex(root: string): Map<string, string[]> {
+interface PathIndex {
+  /** Paths (relative to root) by their last segment. */
+  byName: Map<string, string[]>;
+  /** False when the walk stopped at its budget, so a path missing from the index may still exist. */
+  complete: boolean;
+}
+
+function buildPathIndex(root: string): PathIndex {
   const index = new Map<string, string[]>();
   let budget = 300_000;
   const visit = (dir: string, depth: number) => {
@@ -105,7 +114,7 @@ function buildPathIndex(root: string): Map<string, string[]> {
     }
   };
   visit('', 0);
-  return index;
+  return { byName: index, complete: budget > 0 };
 }
 
 /** The package manager a folder declares: its `packageManager` field or single lockfile. Undefined if it says nothing. */
@@ -175,12 +184,13 @@ export interface LoadOptions {
 
 export function loadProject(rootArg: string, opts: LoadOptions = {}): Project {
   const root = resolve(rootArg);
-  const ignore = (opts.ignore ?? []).map(globToRegExp);
+  // `ignore` in the config reads like .gitignore.
+  const ignore = (opts.ignore ?? []).map((g) => compileGlob(g.replaceAll('\\', '/'), 'gitignore'));
   let paths: string[];
   if (opts.files && opts.files.length > 0) {
     paths = opts.files
       .map((f) => toPosix(relative(root, resolve(f))))
-      .filter((p) => !p.startsWith('..') && !matchesAny(p, ignore));
+      .filter((p) => !p.startsWith('..') && !ignore.some((m) => m(p)));
   } else {
     paths = [];
     walk(root, '', ignore, paths, 0);
@@ -236,7 +246,8 @@ export function loadProject(rootArg: string, opts: LoadOptions = {}): Project {
   };
   let allMakeTargets: Set<string> | undefined;
 
-  let index: Map<string, string[]> | undefined;
+  let index: PathIndex | undefined;
+  let allPathsCache: string[] | undefined;
   const pmCache = new Map<string, PackageManager | null | undefined>();
   let packages: { scripts: Set<string>; bins: Set<string> } | undefined;
   /** Script names, and names that may be runnable binaries, from every package.json in the repo. */
@@ -244,7 +255,7 @@ export function loadProject(rootArg: string, opts: LoadOptions = {}): Project {
     if (packages) return packages;
     index ??= buildPathIndex(root);
     packages = { scripts: new Set(), bins: new Set() };
-    for (const p of index.get('package.json') ?? []) {
+    for (const p of index.byName.get('package.json') ?? []) {
       // Test fixtures are not packages anyone runs scripts in.
       if (p.split('/').some((s) => FIXTURE_DIRS.has(s))) continue;
       let pkg: { name?: string; scripts?: object; bin?: string | object; dependencies?: object; devDependencies?: object; optionalDependencies?: object; peerDependencies?: object };
@@ -307,7 +318,17 @@ export function loadProject(rootArg: string, opts: LoadOptions = {}): Project {
       index ??= buildPathIndex(root);
       const t = tail.replace(/^\/+|\/+$/g, '');
       const last = t.split('/').pop()!;
-      return (index.get(last) ?? []).some((p) => p === t || p.endsWith(`/${t}`));
+      return (index.byName.get(last) ?? []).some((p) => p === t || p.endsWith(`/${t}`));
+    },
+    pathsNamed: (name: string) => {
+      index ??= buildPathIndex(root);
+      return (index.byName.get(name) ?? []).filter((p) => !p.split('/').some((s) => FIXTURE_DIRS.has(s)));
+    },
+    allPaths: () => {
+      index ??= buildPathIndex(root);
+      if (!index.complete) return undefined;
+      allPathsCache ??= [...index.byName.values()].flat().sort();
+      return allPathsCache;
     },
     makeTargetsFor: (dir: string) => {
       let merged: Set<string> | null = null;
@@ -322,7 +343,7 @@ export function loadProject(rootArg: string, opts: LoadOptions = {}): Project {
         index ??= buildPathIndex(root);
         allMakeTargets = new Set();
         for (const m of MAKEFILES) {
-          for (const p of index.get(m) ?? []) {
+          for (const p of index.byName.get(m) ?? []) {
             if (p.split('/').some((s) => FIXTURE_DIRS.has(s))) continue;
             for (const t of makeIn(dirname(p) === '.' ? '' : dirname(p)) ?? []) allMakeTargets.add(t);
           }

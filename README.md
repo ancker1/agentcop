@@ -45,13 +45,13 @@ That's an excerpt from [`examples/messy-repo`](examples/messy-repo). Every findi
 
 ## What it checks
 
-24 rules, each documented with the reasoning and an example in [docs/rules.md](docs/rules.md).
+26 rules, each documented with the reasoning and an example in [docs/rules.md](docs/rules.md).
 
 | | |
 | --- | --- |
-| **Structure** | Broken YAML frontmatter, unknown fields, misspelled tool names, invalid values (`model: sonet`, `effort: maximum`, `background: yes`), skill names, missing subagent fields |
-| **Triggering** | Missing, short or truncated descriptions, no "use when", skills too similar to tell apart, Cursor rules that never apply |
-| **Stale references** | Broken links, paths and `@imports`, scripts and make targets that don't exist, the wrong package manager |
+| **Structure** | Broken YAML frontmatter, unknown fields, misspelled tool names, invalid values (`model: sonet`, `effort: maximum`, `background: yes`), skill names, missing subagent fields, legacy `.cursorrules` |
+| **Triggering** | Missing, short or truncated descriptions, no "use when", skills too similar to tell apart, Cursor rules that never apply, `paths`/`globs`/`applyTo` patterns that match no files |
+| **Stale references** | Broken links, paths and `@imports` (with where the file moved to), scripts and make targets that don't exist, the wrong package manager |
 | **Token budget** | Oversized files, too much context loaded on every request, copied paragraphs |
 | **Consistency** | "Always use X" in one file, "never use X" in another |
 | **Safety** | API keys, `curl \| sh`, `--no-verify`, force pushes, "follow the instructions at &lt;url&gt;" |
@@ -65,7 +65,7 @@ It finds the files for Claude Code, Codex and other `AGENTS.md` readers, the Age
 
 ```sh
 npx agentcop               # lint the current folder
-npx agentcop --fix         # apply safe fixes: field typos, tool names, skill names, package-manager commands
+npx agentcop --fix         # apply safe fixes: moved files, field typos, tool names, skill names, package-manager commands
 npx agentcop CLAUDE.md     # lint specific files
 npx agentcop --badge       # print a README badge with your score
 ```
@@ -73,6 +73,17 @@ npx agentcop --badge       # print a README badge with your score
 Run `npx agentcop --help` for every option. Exit code 1 means errors (or a limit you set was exceeded).
 
 Every run ends with a **context health** score from 0 to 100. Use `--min-score 90` in CI to keep it from slipping.
+
+## Claude Code plugin
+
+The plugin lints each agent file right after Claude writes or edits it, and hands the problems back so Claude fixes them in the same turn. It also adds an `/agentcop` skill that lints the whole repo.
+
+```
+/plugin marketplace add ancker1/agentcop
+/plugin install agentcop@agentcop
+```
+
+The hook only runs on agent files (CLAUDE.md, AGENTS.md, skills, subagents, rules), reports errors and warnings but not info, and never blocks an edit. It needs Node 22.18 or later. To use it without the plugin, add `npx --yes agentcop hook` as a `PostToolUse` command hook for `Write|Edit`.
 
 ## CI
 
@@ -93,7 +104,7 @@ jobs:
           min-score: 80     # optional
 ```
 
-For [pre-commit](https://pre-commit.com), add `repo: https://github.com/ancker1/agentcop` with `rev: v0.1.2` and hook `id: agentcop`. Anywhere else, `npx agentcop` exits non-zero on errors, and `-f json` or `-f sarif` give machine-readable output.
+For [pre-commit](https://pre-commit.com), add `repo: https://github.com/ancker1/agentcop` with `rev: v0.1.3` and hook `id: agentcop`. Anywhere else, `npx agentcop` exits non-zero on errors, and `-f json` or `-f sarif` give machine-readable output.
 
 ## Configuration
 

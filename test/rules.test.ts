@@ -703,3 +703,200 @@ describe('third corpus regressions, part 3', () => {
     expect(check('broken-link', { 'CLAUDE.md': 'Link it as [TEAM-1](<ticket url>).\n' })).toEqual([]);
   });
 });
+
+describe('moved files (did you mean)', () => {
+  // Astro #18982: core/encryption.ts moved into packages/runtime.
+  const astro = {
+    '.agents/skills/review/SKILL.md': skill(
+      'name: review\ndescription: Review code. Use when asked to review a PR.',
+      'See [encryption](../../../packages/astro/src/core/encryption.ts#L10) and [app](../../../packages/astro/src/core/app/).\n',
+    ),
+    'packages/astro/src/core/app/index.ts': '',
+    'packages/runtime/src/internal/core/encryption.ts': '',
+  };
+  it('suggests where a linked file moved and fixes it when the name is unique', () => {
+    expect(check('broken-link', astro).map((f) => f.message)).toEqual([
+      'Link target `../../../packages/astro/src/core/encryption.ts#L10` does not exist. Did you mean `../../../packages/runtime/src/internal/core/encryption.ts#L10`?',
+    ]);
+    expect(fixed('broken-link', astro, '.agents/skills/review/SKILL.md')).toContain('[encryption](../../../packages/runtime/src/internal/core/encryption.ts#L10)');
+  });
+  it('suggests a file that moved within the same package (trigger.dev run-engine)', () => {
+    const files = {
+      'internal-packages/run-engine/AGENTS.md': '# Run engine\n\n- **RunLocker** (`src/locking.ts`): Redis locks\n- Queue in `src/run-queue/`\n',
+      'internal-packages/run-engine/src/run-queue/index.ts': '',
+      'internal-packages/run-engine/src/engine/locking.ts': '',
+      'apps/webapp/app/locking.ts': '',
+    };
+    const f = check('broken-path-reference', files);
+    expect(f.map((x) => x.message)).toEqual(['Path `src/locking.ts` does not exist. Did you mean `src/engine/locking.ts`?']);
+    // Another locking.ts exists, so the guess is not safe to apply.
+    expect(fixed('broken-path-reference', files, 'internal-packages/run-engine/AGENTS.md')).toContain('`src/locking.ts`');
+  });
+  it('does not guess between files that match equally well', () => {
+    const files = {
+      'CLAUDE.md': 'See [config](config/settings.json).\n',
+      'config/other.json': '',
+      'apps/a/settings.json': '',
+      'apps/b/settings.json': '',
+    };
+    expect(check('broken-link', files).map((f) => f.message)).toEqual(['Link target `config/settings.json` does not exist.']);
+  });
+  it('does not match only on a generic file name in another folder', () => {
+    const files = {
+      'CLAUDE.md': 'See [guide](docs/setup/README.md).\n',
+      'docs/other.md': '',
+      'packages/ui/README.md': '',
+    };
+    expect(check('broken-link', files).map((f) => f.message)).toEqual(['Link target `docs/setup/README.md` does not exist.']);
+  });
+});
+
+describe('scope-matches-nothing', () => {
+  it('reports Claude rule paths written from the wrong folder (react compiler)', () => {
+    const files = {
+      'compiler/.claude/rules/rust.md': '---\npaths:\n  - "compiler/crates/**/*.rs"\n  - "compiler/crates/**/Cargo.toml"\n---\nUse anyhow.\n',
+      'compiler/crates/core/Cargo.toml': '',
+      'compiler/crates/core/src/lib.rs': '',
+    };
+    expect(check('scope-matches-nothing', files).map((f) => f.message)).toEqual([
+      '`paths` matches no files (read from `compiler/`): `compiler/crates/**/*.rs`, `compiler/crates/**/Cargo.toml`. These instructions never load. Fix the patterns, or remove the file if the code is gone.',
+    ]);
+  });
+  it('reports Copilot and Cursor patterns, including braces and comma lists, that match nothing', () => {
+    const files = {
+      '.github/instructions/api.instructions.md': '---\napplyTo: "src/api/**/*.ts,src/routes/**"\n---\nValidate input.\n',
+      '.cursor/rules/ui.mdc': '---\nglobs: packages/ui/**/*.{ts,tsx}\n---\nUse tokens.\n',
+      'src/server/index.ts': '',
+    };
+    const f = check('scope-matches-nothing', files).map((x) => x.message).join('\n');
+    expect(f).toContain('`applyTo` matches no files: `src/api/**/*.ts`, `src/routes/**`.');
+    expect(f).toContain('`globs` matches no files: `packages/ui/**/*.{ts,tsx}`.');
+  });
+  it('accepts lists where one pattern matches (trigger.dev), and skips patterns it cannot check', () => {
+    const files = {
+      '.cursor/rules/tasks.mdc': '---\nglobs: **/trigger/**/*.ts, **/trigger/**/*.js\n---\nUse task().\n',
+      '.claude/rules/web.md': '---\npaths:\n  - "apps/web/**/*.{ts,tsx}"\n---\nUse hooks.\n',
+      '.claude/rules/build.md': '---\npaths:\n  - "gone/**"\n  - "dist/**/*.js"\n---\nDo not edit.\n',
+      '.claude/rules/neg.md': '---\npaths:\n  - "gone/**"\n  - "!legacy/**"\n---\nx\n',
+      'src/trigger/hello.ts': '',
+      'apps/web/src/App.tsx': '',
+    };
+    expect(check('scope-matches-nothing', files)).toEqual([]);
+  });
+  it('accepts nested Cursor rules written from the repo root (mastra)', () => {
+    const files = {
+      'packages/ui/.cursor/rules/frontend.mdc': '---\nglobs: packages/ui/src/**\n---\nUse tokens.\n',
+      'packages/ui/src/button.tsx': '',
+    };
+    expect(check('scope-matches-nothing', files)).toEqual([]);
+  });
+});
+
+describe('legacy-cursorrules', () => {
+  it('suggests moving .cursorrules, naming AGENTS.md when it is next to it', () => {
+    expect(check('legacy-cursorrules', { '.cursorrules': 'Use tabs.\n', 'AGENTS.md': '# Repo\n\nUse tabs.\n' }).map((f) => f.message)).toEqual([
+      "`.cursorrules` is Cursor's legacy rules file, and other agents read `AGENTS.md` next to it, so the two drift apart. Move what `AGENTS.md` is missing into it and delete `.cursorrules`.",
+    ]);
+    expect(check('legacy-cursorrules', { '.cursorrules': 'Use tabs.\n' })[0]?.severity).toBe('info');
+  });
+  it('says a .cursorrules inside .cursor/ is probably never loaded (supabase-js)', () => {
+    expect(check('legacy-cursorrules', { '.cursor/.cursorrules': 'Use tabs.\n' })[0]?.message).toContain('not from `.cursor/`');
+  });
+  it('does not report modern Cursor rules', () => {
+    expect(check('legacy-cursorrules', { '.cursor/rules/style.mdc': '---\nalwaysApply: true\n---\nUse tabs.\n', 'AGENTS.md': 'Use tabs.\n' })).toEqual([]);
+  });
+});
+
+describe('broken-path-reference shortened paths', () => {
+  it('skips paths shortened with ... (expo)', () => {
+    const files = { 'packages/ui/AGENTS.md': 'Native code is in `android/.../UIModule.kt`.\n', 'packages/ui/android/src/main/UIModule.kt': '' };
+    expect(check('broken-path-reference', files)).toEqual([]);
+  });
+});
+
+describe('markdown parsing (CommonMark)', () => {
+  const links = (body: string) => check('broken-link', { 'CLAUDE.md': body, 'docs/a.md': '' }).map((f) => f.message);
+  it('reads destinations the old regex missed or misread', () => {
+    // Nested brackets in the text, a title, balanced parens, an angle-bracket path with spaces.
+    expect(links('See [the [api] guide](docs/gone.md "Guide") and [x](docs/(old)/b.md) and [y](<docs/my file.md>).\n')).toEqual([
+      'Link target `docs/gone.md` does not exist.',
+      'Link target `docs/(old)/b.md` does not exist.',
+      'Link target `docs/my file.md` does not exist.',
+    ]);
+  });
+  it('ignores links in HTML comments, inline code, fenced and indented code', () => {
+    const body = [
+      '<!-- see [old](docs/gone.md) -->',
+      'Write `[x](docs/gone.md)` for a link.',
+      '',
+      '```md',
+      '[x](docs/gone.md)',
+      '```',
+      '',
+      '    [x](docs/gone.md)',
+      '',
+      '[ok](docs/a.md)',
+    ].join('\n');
+    expect(links(body)).toEqual([]);
+  });
+  it('reads reference definitions and image links inside links', () => {
+    expect(links('[![badge](docs/badge.svg)](docs/a.md) and the [guide].\n\n[guide]: docs/gone.md "Guide"\n')).toEqual([
+      'Link target `docs/badge.svg` does not exist.',
+      'Link target `docs/gone.md` does not exist.',
+    ]);
+  });
+  it('fixes the destination in place, keeping the title and anchor', () => {
+    const files = { 'CLAUDE.md': 'See [a `]` b](guide/setup.md#install "Setup") now.\n', 'docs/guide/setup.md': '' };
+    expect(fixed('broken-link', files, 'CLAUDE.md')).toBe('See [a `]` b](docs/guide/setup.md#install "Setup") now.\n');
+  });
+  it('treats a code span across lines as code, not as a path in prose', () => {
+    const files = { 'CLAUDE.md': '# X\n\nRun `src/gone/\nfile.ts` once.\n', 'src/a.ts': '' };
+    expect(check('broken-path-reference', files)).toEqual([]);
+  });
+});
+
+describe('scope-matches-nothing: Copilot applyTo in VS Code', () => {
+  it('matches relative applyTo patterns at any depth, as VS Code does', () => {
+    const files = { '.github/instructions/api.instructions.md': '---\napplyTo: "api/**/*.ts"\n---\nValidate input.\n', 'packages/server/api/users.ts': '' };
+    const f = check('scope-matches-nothing', files);
+    // Not a warning: it loads in VS Code. A note says GitHub.com Copilot reads it from the root.
+    expect(f.map((x) => x.severity)).toEqual(['info']);
+    expect(f[0]!.message).toContain('Copilot on GitHub.com');
+    // With `**/` it matches everywhere.
+    expect(check('scope-matches-nothing', { ...files, '.github/instructions/api.instructions.md': '---\napplyTo: "**/api/**/*.ts"\n---\nx\n' })).toEqual([]);
+  });
+  it('reads Cursor globs from the root: `*.ts` is the top level only', () => {
+    const files = { '.cursor/rules/ts.mdc': '---\nglobs: "*.ts"\n---\nx\n', 'src/a.ts': '' };
+    expect(check('scope-matches-nothing', files).map((x) => x.message)).toEqual(['`globs` matches no files: `*.ts`. These instructions never load. Fix the patterns, or remove the file if the code is gone.']);
+  });
+  it('reads Claude paths like .gitignore: `*.md` at any depth, `/*.md` at the top only', () => {
+    const rule = (p: string) => `---\npaths:\n  - "${p}"\n---\nx\n`;
+    expect(check('scope-matches-nothing', { '.claude/rules/a.md': rule('*.txt'), 'docs/a.txt': '' })).toEqual([]);
+    expect(check('scope-matches-nothing', { '.claude/rules/a.md': rule('/*.txt'), 'docs/a.txt': '' })).toHaveLength(1);
+    expect(check('scope-matches-nothing', { '.claude/rules/a.md': rule('src/[ab]*.ts'), 'src/b1.ts': '' })).toEqual([]);
+  });
+  it('takes braces literally past Claude Code\'s budget of 1,000 expanded patterns', () => {
+    const big = '{a,b,c,d,e,f,g,h,i,j}/{a,b,c,d,e,f,g,h,i,j}/{a,b,c,d,e,f,g,h,i,j}/*.{ts,js}';
+    const f = check('scope-matches-nothing', { '.claude/rules/a.md': `---\npaths:\n  - "${big}"\n---\nx\n`, 'a/b/c/x.ts': '' });
+    expect(f.map((x) => x.message).join('')).toContain('more than 1,000 brace combinations');
+    expect(check('scope-matches-nothing', { '.claude/rules/a.md': '---\npaths:\n  - "{a,b}/**/*.{ts,js}"\n---\nx\n', 'a/b/c/x.ts': '' })).toEqual([]);
+  });
+});
+
+describe('markdown parsing: reference definitions', () => {
+  it('checks definitions that are used and skips unused ones (template placeholders)', () => {
+    const body = 'See the [guide][g].\n\n[g]: docs/gone.md\n\n1. [Step 1]: [Description]\n2. [Step 2]: [Description]\n';
+    expect(check('broken-link', { 'CLAUDE.md': body }).map((f) => f.message)).toEqual(['Link target `docs/gone.md` does not exist.']);
+  });
+});
+
+describe('generated folders behind ../', () => {
+  it('skips a build folder in a surrounding checkout (node deps/v8)', () => {
+    const files = {
+      'deps/v8/.gitignore': '/out\n',
+      'deps/v8/agents/skills/paths/SKILL.md': skill('name: paths\ndescription: Path rules. Use when running V8 binaries.', 'The build directory is one level up at `../out/`, as in `../out/x64.debug/d8`.\n'),
+      'deps/v8/agents/skills/x/a.md': '',
+    };
+    expect(check('broken-path-reference', files)).toEqual([]);
+  });
+});

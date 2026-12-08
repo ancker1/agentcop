@@ -1,4 +1,4 @@
-import { dirName } from '../project.ts';
+import { dirName, fileDir } from '../project.ts';
 import { frontLine, frontString, offsetOf } from '../parse.ts';
 import { closest } from '../text.ts';
 import type { AgentFile, FileKind, Fix, Rule } from '../types.ts';
@@ -186,6 +186,42 @@ export const emptyFile: Rule = {
     for (const f of project.files) {
       const content = f.body.replace(/<!--[\s\S]*?-->/g, '').trim();
       if (content === '') report({ file: f.path, line: 1, message: `This ${KIND_LABEL[f.kind]} file has no content.` });
+    }
+  },
+};
+
+export const legacyCursorrules: Rule = {
+  meta: {
+    id: 'legacy-cursorrules',
+    category: 'structure',
+    severity: 'info',
+    description: '`.cursorrules` is Cursor\'s legacy rules file; prefer `.cursor/rules/` or `AGENTS.md`.',
+    rationale:
+      'Cursor now documents project rules in `.cursor/rules/` and `AGENTS.md`, and other agents read `AGENTS.md` too. A `.cursorrules` file kept next to them tends to go stale, because people update the file their own agent reads: in Storybook, `.cursorrules` still described a test setup removed months earlier while `AGENTS.md` was current. Move what is still true into `AGENTS.md` or a `.cursor/rules/*.mdc` file, then delete `.cursorrules`.',
+    example: '.cursorrules',
+  },
+  check({ project, report }) {
+    for (const f of project.files) {
+      if (f.path.split('/').pop() !== '.cursorrules') continue;
+      const dir = fileDir(f);
+      // Cursor reads `.cursorrules` from the project root, not from inside `.cursor/`.
+      if (dir === '.cursor' || dir.endsWith('/.cursor')) {
+        report({
+          file: f.path,
+          line: 1,
+          message: "Cursor reads `.cursorrules` from the project root, not from `.cursor/`, so this file is probably never loaded. Move its content to `.cursor/rules/*.mdc` or `AGENTS.md`.",
+        });
+        continue;
+      }
+      const sibling = (name: string) => project.exists(dir ? `${dir}/${name}` : name);
+      const shared = ['AGENTS.md', 'CLAUDE.md'].find(sibling);
+      report({
+        file: f.path,
+        line: 1,
+        message: shared
+          ? `\`.cursorrules\` is Cursor's legacy rules file, and other agents read \`${shared}\` next to it, so the two drift apart. Move what \`${shared}\` is missing into it and delete \`.cursorrules\`.`
+          : "`.cursorrules` is Cursor's legacy rules file. Move it to `AGENTS.md` (read by Cursor and most other agents) or a `.cursor/rules/*.mdc` file.",
+      });
     }
   },
 };

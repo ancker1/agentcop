@@ -1,6 +1,6 @@
 {
   "name": "agentcop",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Lint your AI agent instructions: CLAUDE.md, AGENTS.md, skills, subagents and Cursor rules. Catches bloat, contradictions, stale references and badly triggered skills.",
   "type": "module",
   "bin": {
@@ -21,7 +21,7 @@
     "CHANGELOG.md"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22.18"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -55,10 +55,13 @@
     "url": "git+https://github.com/ancker1/agentcop.git"
   },
   "dependencies": {
+    "mdast-util-from-markdown": "^2.1.0",
+    "picomatch": "^4.0.7",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^22.20.7",
+    "@types/picomatch": "^4.0.3",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }
