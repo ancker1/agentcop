@@ -3,7 +3,9 @@ import { alwaysLoadedBudget, duplicateContent, fileTokenBudget } from './budget.
 import { conflictingDirectives } from './consistency.ts';
 import { scopeMatchesNothing } from './scope.ts';
 import { dangerousInstruction, secret } from './safety.ts';
-import { brokenImport, brokenLink, brokenPathReference, packageManagerMismatch, unknownScript } from './stale.ts';
+import { packageManagerMismatch, unknownScript } from './commands.ts';
+import { brokenImport, brokenLink } from './links.ts';
+import { brokenPathReference } from './paths.ts';
 import { emptyFile, legacyCursorrules, unknownDisableRule, frontmatterSyntax, invalidFieldValue, requiredFields, skillName, unknownFrontmatterField, unknownTool } from './structure.ts';
 import { emphasisOveruse, vagueInstruction } from './style.ts';
 import { cursorRuleActivation, descriptionTrigger, overlappingDescriptions, skillDescription } from './triggering.ts';

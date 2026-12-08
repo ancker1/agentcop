@@ -23,22 +23,20 @@ export const fileTokenBudget: Rule = {
       skillMaxLines: 500,
     },
   },
-  check({ project, report, options }) {
-    for (const f of project.files) {
-      const max = options[f.kind] as number | undefined;
-      const tokens = estimateTokens(f.body);
-      if (max && tokens > max) {
-        const hint = f.kind === 'skill' ? 'Move reference material into separate files the skill links to.' : f.alwaysLoaded ? 'It is loaded on every request; move task-specific parts into skills or path-scoped rules.' : 'Trim it or split it.';
-        report({ file: f.path, line: 1, message: `~${formatTokens(tokens)} tokens, over the ${formatTokens(max)} budget for this kind of file. ${hint}` });
-        continue;
-      }
-      const maxLines = options['skillMaxLines'] as number;
-      // A trailing newline leaves an empty last entry in `lines`; it is not a line of content.
-      const total = f.lines.at(-1) === '' ? f.lines.length - 1 : f.lines.length;
-      const bodyLines = total - f.bodyStartLine + 1;
-      if (f.kind === 'skill' && bodyLines > maxLines) {
-        report({ file: f.path, line: 1, message: `SKILL.md body is ${bodyLines} lines; keep it under ${maxLines} and move detail into linked files.` });
-      }
+  checkFile({ file: f, report, options }) {
+    const max = options[f.kind] as number | undefined;
+    const tokens = estimateTokens(f.body);
+    if (max && tokens > max) {
+      const hint = f.kind === 'skill' ? 'Move reference material into separate files the skill links to.' : f.alwaysLoaded ? 'It is loaded on every request; move task-specific parts into skills or path-scoped rules.' : 'Trim it or split it.';
+      report({ file: f.path, line: 1, message: `~${formatTokens(tokens)} tokens, over the ${formatTokens(max)} budget for this kind of file. ${hint}` });
+      return;
+    }
+    const maxLines = options['skillMaxLines'] as number;
+    // A trailing newline leaves an empty last entry in `lines`; it is not a line of content.
+    const total = f.lines.at(-1) === '' ? f.lines.length - 1 : f.lines.length;
+    const bodyLines = total - f.bodyStartLine + 1;
+    if (f.kind === 'skill' && bodyLines > maxLines) {
+      report({ file: f.path, line: 1, message: `SKILL.md body is ${bodyLines} lines; keep it under ${maxLines} and move detail into linked files.` });
     }
   },
 };

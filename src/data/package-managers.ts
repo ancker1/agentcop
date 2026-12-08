@@ -1,0 +1,4 @@
+// Commands built into pnpm and yarn, so `pnpm dedupe` is not read as a missing package.json script.
+// Last verified: 2026-12-08 against pnpm 10 and Yarn 4 CLI references.
+export const PNPM_BUILTINS = new Set('add install i remove rm uninstall update up upgrade list ls exec dlx create init publish pack link unlink outdated audit why store run test t start import rebuild prune patch patch-commit patch-remove config env setup server deploy fetch licenses root bin help self-update approve-builds ignored-builds catalog dedupe doctor cache completion recursive sbom version login logout whoami view info owner dist-tag deprecate unpublish search docs'.split(' '));
+export const YARN_BUILTINS = new Set('add install remove upgrade up init create dlx why workspaces workspace info config cache set version node exec run test start bin pack publish npm plugin rebuild unlink link import constraints dedupe explain search patch help'.split(' '));

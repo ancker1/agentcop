@@ -24,21 +24,19 @@ export const secret: Rule = {
       'Agent files are committed to git and sent to a model provider on every request. A key pasted into CLAUDE.md "so the agent can call the API" ends up in git history and in transcripts. Put it in an environment variable and tell the agent the variable\'s name.',
     example: 'Use this key for the staging API: sk-ant-api03-…',
   },
-  check({ project, report }) {
-    for (const f of project.files) {
-      f.lines.forEach((text, i) => {
-        for (const [name, re] of SECRETS) {
-          const m = re.exec(text);
-          if (!m) continue;
-          const value = m[1] ?? m[0];
-          if (PLACEHOLDER.test(value)) continue;
-          if (name === 'credential' && !(/[0-9]/.test(value) && /[A-Za-z]/.test(value))) continue;
-          const masked = `${value.slice(0, 4)}…${'*'.repeat(4)}`;
-          report({ file: f.path, line: i + 1, column: m.index + 1, message: `Possible ${name} (${masked}). Agent files are committed and sent to the model; use an environment variable and rotate this key.` });
-          break;
-        }
-      });
-    }
+  checkFile({ file: f, report }) {
+    f.lines.forEach((text, i) => {
+      for (const [name, re] of SECRETS) {
+        const m = re.exec(text);
+        if (!m) continue;
+        const value = m[1] ?? m[0];
+        if (PLACEHOLDER.test(value)) continue;
+        if (name === 'credential' && !(/[0-9]/.test(value) && /[A-Za-z]/.test(value))) continue;
+        const masked = `${value.slice(0, 4)}…${'*'.repeat(4)}`;
+        report({ file: f.path, line: i + 1, column: m.index + 1, message: `Possible ${name} (${masked}). Agent files are committed and sent to the model; use an environment variable and rotate this key.` });
+        break;
+      }
+    });
   },
 };
 
@@ -65,27 +63,25 @@ export const dangerousInstruction: Rule = {
       'Agents follow instructions literally and fast. `curl … | sh`, `--no-verify`, force pushes, and "follow the steps at <url>" are each fine for a careful human once, and risky for an agent that does them on every task. Lines that forbid the command ("never use --no-verify") are not reported.',
     example: 'If the hooks are slow, commit with --no-verify.',
   },
-  check({ project, report }) {
-    for (const f of project.files) {
-      // A file that explains how to block a flag ("It blocks `--no-verify`", "prevents agents from using
-      // `--no-verify`") lists it as the bad example everywhere, code blocks included.
-      const guards = new Set(
-        DANGEROUS.filter(([re]) =>
-          [...proseLines(f)].some(({ text }) => {
-            const m = re.exec(text);
-            return !!m && GUARD.test(text.slice(0, m.index));
-          }),
-        ).map(([re]) => re),
-      );
-      for (const { line, text } of bodyLines(f)) {
-        for (const [re, why] of DANGEROUS) {
+  checkFile({ file: f, report }) {
+    // A file that explains how to block a flag ("It blocks `--no-verify`", "prevents agents from using
+    // `--no-verify`") lists it as the bad example everywhere, code blocks included.
+    const guards = new Set(
+      DANGEROUS.filter(([re]) =>
+        [...proseLines(f)].some(({ text }) => {
           const m = re.exec(text);
-          if (!m || guards.has(re)) continue;
-          if (NEGATION.test(text.slice(0, m.index))) continue;
-          // An HTTPS installer from the vendor's site is routine; plain http or a bare host can be tampered with.
-          const routine = re === DANGEROUS[0]![0] && /https:\/\//.test(m[0]);
-          report({ file: f.path, line, column: m.index + 1, message: routine ? `${why} Fine for a vendor's own installer; check that you trust the host.` : why, severity: routine ? 'info' : undefined });
-        }
+          return !!m && GUARD.test(text.slice(0, m.index));
+        }),
+      ).map(([re]) => re),
+    );
+    for (const { line, text } of bodyLines(f)) {
+      for (const [re, why] of DANGEROUS) {
+        const m = re.exec(text);
+        if (!m || guards.has(re)) continue;
+        if (NEGATION.test(text.slice(0, m.index))) continue;
+        // An HTTPS installer from the vendor's site is routine; plain http or a bare host can be tampered with.
+        const routine = re === DANGEROUS[0]![0] && /https:\/\//.test(m[0]);
+        report({ file: f.path, line, column: m.index + 1, message: routine ? `${why} Fine for a vendor's own installer; check that you trust the host.` : why, severity: routine ? 'info' : undefined });
       }
     }
   },

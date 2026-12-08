@@ -3,7 +3,18 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { rules } from '../src/rules/index.ts';
-import type { Category } from '../src/types.ts';
+import type { Category, FileKind, Rule } from '../src/types.ts';
+
+const KIND: Record<FileKind, string> = {
+  instructions: 'instruction files',
+  skill: 'skills',
+  agent: 'subagents',
+  command: 'commands',
+  rule: 'Claude Code rules',
+  'cursor-rule': 'Cursor rules',
+};
+/** Where a rule applies, for the docs. */
+const appliesTo = (r: Rule) => (r.check ? 'the whole project' : r.meta.kinds ? r.meta.kinds.map((k) => KIND[k]).join(', ') : 'every agent file');
 
 const CATEGORY: Record<Category, string> = {
   structure: 'Structure',
@@ -39,7 +50,7 @@ for (const cat of Object.keys(CATEGORY) as Category[]) {
   if (!list.length) continue;
   out.push(`## ${CATEGORY[cat]}`, '');
   for (const r of list) {
-    out.push(`### ${r.meta.id}`, '', `**Default:** ${r.meta.severity}${r.meta.fixable ? ' · **Fixable** with `--fix`' : ''}`, '', r.meta.description, '', r.meta.rationale, '');
+    out.push(`### ${r.meta.id}`, '', `**Default:** ${r.meta.severity}${r.meta.fixable ? ' · **Fixable** with `--fix`' : ''} · **Checks:** ${appliesTo(r)}`, '', r.meta.description, '', r.meta.rationale, '');
     if (r.meta.example) out.push('Example that triggers it:', '', '```markdown', r.meta.example, '```', '');
     const opts = Object.entries(r.meta.defaults ?? {});
     if (opts.length) {

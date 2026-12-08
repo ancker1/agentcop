@@ -1,20 +1,30 @@
 # agentcop
 
-A linter for AI agent instruction files. TypeScript, no runtime dependencies besides `yaml`.
+A linter for AI agent instruction files (CLAUDE.md, AGENTS.md, skills, subagents, Cursor and Copilot rules). TypeScript on Node 22.18 or later. Runtime dependencies: `yaml`, `picomatch` and `mdast-util-from-markdown`; add another only when there is no small way around it.
 
 ## Commands
 
 - `npm test` runs the vitest suite. Run it after every change.
-- `npm run typecheck` must pass; the project uses strict mode and `noUncheckedIndexedAccess`.
-- `npm run docs` regenerates `docs/rules.md` from rule metadata. Run it whenever a rule's text or options change; CI fails if it is out of date.
+- `npm run typecheck` must pass. The project uses strict mode, `noUncheckedIndexedAccess` and `noUnusedLocals`.
+- `npm run docs` regenerates `docs/rules.md` from rule metadata. Run it whenever a rule's text, options or kinds change; CI fails if it is out of date.
 - `node src/cli.ts examples/messy-repo` runs the CLI from source without building.
 
 ## Layout
 
-- `src/rules/` holds one file per category. Register new rules in `src/rules/index.ts`.
-- `src/project.ts` finds and classifies agent files; `src/lint.ts` runs rules, applies fixes and handles disable comments.
-- `test/rules.test.ts` has a block per rule: one case that triggers it and one realistic case that must not.
+- `src/project.ts` finds and classifies agent files and builds the path index; `src/parse.ts` and `src/markdown.ts` parse frontmatter and Markdown.
+- `src/lint.ts` runs rules, applies fixes and handles disable comments (parsed in `src/suppress.ts`). `src/config.ts` loads and validates config.
+- `src/rules/` holds the rules, one file per topic (structure, triggering, budget, links, paths, commands, scope, consistency, style, safety). `src/rules/references.ts` has helpers shared by the reference rules. Register new rules in `src/rules/index.ts`.
+- `src/data/` holds what other tools accept: frontmatter fields, tool names, models, package manager commands. Update the "Last verified" line when you check them against upstream docs.
+- `src/formatters.ts` writes the text, JSON and SARIF output; `src/hook.ts` is the Claude Code hook behind `agentcop hook`.
+- `plugin/` is the Claude Code plugin; `.claude-plugin/marketplace.json` lists it. Its pinned version must match `package.json` (a test checks this).
+- `test/rules/<topic>.test.ts` mirrors `src/rules/`, with a `describe` per rule: a case that triggers it and a realistic case that must not. Regressions from real repos go in the rule's `(regressions from real repos)` block, naming the repo. Other tests are named after the module they test (`cli`, `config`, `fixes`, `glob`, `project`, `rule-api`, `suppress`, `formatters`, `hook`).
 - `examples/messy-repo` is deliberately broken and `examples/clean-repo` must score 100.
+
+## Writing a rule
+
+- A rule that looks at one file at a time sets `meta.kinds` (if it applies only to some kinds of file) and implements `checkFile({ file, report, options })`. Reports go to that file unless `file` is given.
+- A rule that compares files implements `check({ project, report, options })` instead.
+- Use `proseLines` or `bodyLines` from `src/parse.ts` rather than `file.lines`, so code blocks and inline code are handled the same way everywhere.
 
 ## Conventions
 

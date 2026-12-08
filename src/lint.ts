@@ -5,7 +5,7 @@ import { loadProject, type LoadOptions } from './project.ts';
 import { rules as allRules } from './rules/index.ts';
 import { computeScore } from './score.ts';
 import { disableComments } from './suppress.ts';
-import type { AgentFile, Config, Finding, Fix, LintResult, Project, Rule } from './types.ts';
+import type { AgentFile, Config, Finding, Fix, LintResult, Project, ReportInput, Rule } from './types.ts';
 
 interface Suppressions {
   file: Set<string> | 'all' | null;
@@ -48,26 +48,37 @@ export function runRules(project: Project, config: Config, rules: Rule[] = allRu
     const r = resolveRule(rule, config);
     if (r.severity === 'off') continue;
     const severity = r.severity;
-    try {
-      rule.check({
-        project,
-        options: r.options,
-        ruleIds,
-        report: (input) => {
-          const finding: Finding = {
-            ruleId: rule.meta.id,
-            severity: r.explicit ? severity : (input.severity ?? severity),
-            message: input.message,
-            file: input.file,
-            line: input.line,
-            column: input.column ?? 1,
-            fix: input.fix,
-          };
-          if (!suppressed(sups.get(finding.file), finding)) findings.push(finding);
-        },
-      });
-    } catch (e) {
-      findings.push({ ruleId: rule.meta.id, severity: 'error', message: `Rule crashed: ${(e as Error).message}. Please report this.`, file: project.files[0]?.path ?? '.', line: 1, column: 1 });
+    const report = (input: ReportInput) => {
+      const finding: Finding = {
+        ruleId: rule.meta.id,
+        severity: r.explicit ? severity : (input.severity ?? severity),
+        message: input.message,
+        file: input.file,
+        line: input.line,
+        column: input.column ?? 1,
+        fix: input.fix,
+      };
+      if (!suppressed(sups.get(finding.file), finding)) findings.push(finding);
+    };
+    const crashed = (e: unknown, file: string) =>
+      findings.push({ ruleId: rule.meta.id, severity: 'error', message: `Rule crashed: ${(e as Error).message}. Please report this.`, file, line: 1, column: 1 });
+    if (rule.checkFile) {
+      const kinds = rule.meta.kinds;
+      for (const file of project.files) {
+        if (kinds && !kinds.includes(file.kind)) continue;
+        try {
+          rule.checkFile({ project, file, options: r.options, ruleIds, report: (input) => report({ ...input, file: input.file ?? file.path }) });
+        } catch (e) {
+          // One file's crash should not hide the rule's findings in every other file.
+          crashed(e, file.path);
+        }
+      }
+    } else {
+      try {
+        rule.check({ project, options: r.options, ruleIds, report });
+      } catch (e) {
+        crashed(e, project.files[0]?.path ?? '.');
+      }
     }
   }
   const order = { error: 0, warn: 1, info: 2 };

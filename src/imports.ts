@@ -1,6 +1,6 @@
 import { posix } from 'node:path';
 import { fileDir } from './project.ts';
-import { proseLines } from './parse.ts';
+import { makeFile, proseLines } from './parse.ts';
 import { estimateTokens } from './text.ts';
 import type { AgentFile, Project } from './types.ts';
 
@@ -21,8 +21,9 @@ export function supportsImports(file: AgentFile): boolean {
 
 const IMPORT_RE = /(^|[\s(])@((?:~\/|\.{1,2}\/|\/)?[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*)/g;
 
-export function findImports(file: AgentFile): ImportRef[] {
-  if (!supportsImports(file)) return [];
+/** `imported` marks a file that was itself imported: Claude Code expands imports in those too. */
+export function findImports(file: AgentFile, imported = false): ImportRef[] {
+  if (!imported && !supportsImports(file)) return [];
   const refs: ImportRef[] = [];
   for (const { line, prose: stripped } of proseLines(file)) {
     IMPORT_RE.lastIndex = 0;
@@ -56,14 +57,16 @@ export function alwaysLoadedContext(project: Project): { total: number; parts: L
   const seen = new Set<string>();
   const visitImports = (file: AgentFile, depth: number) => {
     if (depth > 5) return;
-    for (const ref of findImports(file)) {
+    for (const ref of findImports(file, depth > 1)) {
       if (!ref.resolved || seen.has(ref.resolved)) continue;
       const text = project.read(ref.resolved);
       if (text === undefined) continue;
       seen.add(ref.resolved);
-      parts.push({ path: ref.resolved, tokens: estimateTokens(text), via: file.path });
       const known = project.files.find((f) => f.path === ref.resolved);
-      if (known) visitImports(known, depth + 1);
+      // Frontmatter is metadata, not instructions, so count imported files the way root files are counted.
+      const imported = known ?? makeFile(ref.resolved, ref.resolved, 'instructions', text);
+      parts.push({ path: ref.resolved, tokens: estimateTokens(imported.body), via: file.path });
+      visitImports(imported, depth + 1);
     }
   };
   for (const f of project.files) {

@@ -15,29 +15,27 @@ export const emphasisOveruse: Rule = {
     defaults: { max: 5, perTokens: 400 },
     example: 'You MUST ALWAYS run tests. NEVER skip linting. This is CRITICAL. IMPORTANT: do NOT...',
   },
-  check({ project, report, options }) {
+  checkFile({ file: f, report, options }) {
     const max = options['max'] as number;
     const per = options['perTokens'] as number;
-    for (const f of project.files) {
-      const counts = new Map<string, number>();
-      let first: { line: number; column: number } | null = null;
-      let total = 0;
-      for (const { line, prose: stripped } of proseLines(f)) {
-        CAPS_RE.lastIndex = 0;
-        let m: RegExpExecArray | null;
-        while ((m = CAPS_RE.exec(stripped))) {
-          // Skip all-caps sentences and headings, which are not emphasis of single words.
-          if (/^[^a-z]*$/.test(stripped) && stripped.replace(/[^A-Z]/g, '').length > 30) break;
-          counts.set(m[1]!, (counts.get(m[1]!) ?? 0) + 1);
-          total++;
-          first ??= { line, column: m.index + 1 };
-        }
+    const counts = new Map<string, number>();
+    let first: { line: number; column: number } | null = null;
+    let total = 0;
+    for (const { line, prose: stripped } of proseLines(f)) {
+      CAPS_RE.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = CAPS_RE.exec(stripped))) {
+        // Skip all-caps sentences and headings, which are not emphasis of single words.
+        if (/^[^a-z]*$/.test(stripped) && stripped.replace(/[^A-Z]/g, '').length > 30) break;
+        counts.set(m[1]!, (counts.get(m[1]!) ?? 0) + 1);
+        total++;
+        first ??= { line, column: m.index + 1 };
       }
-      const limit = Math.max(max, Math.floor(estimateTokens(f.body) / per));
-      if (total > limit && first) {
-        const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([w, n]) => `${w} ×${n}`).join(', ');
-        report({ file: f.path, ...first, message: `${total} all-caps emphasis words (${top}); limit for this file is ${limit}. Shouting makes models over-apply rules and hides the ones that matter. Write plain sentences and keep caps for one or two rules.` });
-      }
+    }
+    const limit = Math.max(max, Math.floor(estimateTokens(f.body) / per));
+    if (total > limit && first) {
+      const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([w, n]) => `${w} ×${n}`).join(', ');
+      report({ file: f.path, ...first, message: `${total} all-caps emphasis words (${top}); limit for this file is ${limit}. Shouting makes models over-apply rules and hides the ones that matter. Write plain sentences and keep caps for one or two rules.` });
     }
   },
 };
@@ -63,13 +61,11 @@ export const vagueInstruction: Rule = {
       'The agent already tries to write good code. A line only helps if it says something the agent would not do by default: a command to run, a pattern to use, a mistake that keeps happening. Replace vague lines with specifics, or delete them to save tokens.',
     example: 'Follow best practices and write clean code. Be careful with the database.',
   },
-  check({ project, report }) {
-    for (const f of project.files) {
-      for (const { line, prose: stripped } of proseLines(f)) {
-        for (const [re, hint] of VAGUE) {
-          const m = re.exec(stripped);
-          if (m) report({ file: f.path, line, column: m.index + 1, message: `"${m[0]}" gives the agent nothing to act on. ${hint}` });
-        }
+  checkFile({ file: f, report }) {
+    for (const { line, prose: stripped } of proseLines(f)) {
+      for (const [re, hint] of VAGUE) {
+        const m = re.exec(stripped);
+        if (m) report({ file: f.path, line, column: m.index + 1, message: `"${m[0]}" gives the agent nothing to act on. ${hint}` });
       }
     }
   },

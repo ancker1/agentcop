@@ -9,6 +9,16 @@
 - Markdown is now parsed with `mdast-util-from-markdown` instead of regular expressions, so links with nested brackets, titles or parentheses, code blocks indented in lists, and code spans across lines are read as the tools read them. Reference definitions are checked only when a link uses them.
 - Glob patterns are matched with picomatch, which adds `[abc]` brackets. A leading `/` in `ignore` patterns now anchors to the root, as in `.gitignore`.
 - **Requires Node 22.18 or later** (Node 20 is end of life). CI tests Node 22, 24 and 26, and the GitHub Action runs on Node 26.
+- New rule `unknown-disable-rule`: disable comments that name a rule that does not exist, with a suggestion for typos.
+- Disable comments shown in code blocks or inline code no longer take effect, and `agentcop-disable-file` disables the whole file.
+- Setting a rule to its default severity to pass options keeps each finding's own severity. Option values are checked against the type of their default.
+- `--fix` keeps mixed line endings and byte-order marks as they were.
+- In very large repos, where the path index stops early, "does this file exist anywhere" checks give the benefit of the doubt instead of reporting false positives.
+- The CLI rejects files outside the current folder instead of linting nothing. `--json-file` and `--sarif-file` write extra reports from the same run.
+- GitHub Action: a single lint run, pinned to the action's own release, which keeps the runner's Node when it is new enough, writes SARIF outside the checkout and takes a `config` input.
+- JSON output has a `schemaVersion` and gives each fix as line and column ranges, for editors. SARIF results have `partialFingerprints`, so code scanning keeps tracking an alert when lines above it move.
+- The always-loaded total counts imported files without their frontmatter, and follows imports inside imported files, as Claude Code does.
+- **API**: custom rules passed to `lint(root, { rules })` work, with config and options. Rules can declare `meta.kinds` and implement `checkFile(ctx)`, which runs once per matching file and reports on it by default; `check(ctx)` remains for rules that compare files. A rule that crashes is reported against the file it crashed on.
 
 ## 0.1.2
 

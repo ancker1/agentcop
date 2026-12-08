@@ -44,7 +44,7 @@ Silence one line with `<!-- agentcop-disable-next-line rule-id -->`, or a whole 
 
 ### frontmatter-syntax
 
-**Default:** error
+**Default:** error · **Checks:** every agent file
 
 Frontmatter must be valid YAML, closed, and start on the first line.
 
@@ -60,7 +60,7 @@ description: Review code. Use when: a PR is opened
 
 ### unknown-frontmatter-field
 
-**Default:** warn · **Fixable** with `--fix`
+**Default:** warn · **Fixable** with `--fix` · **Checks:** every agent file
 
 Flags frontmatter fields the agent does not recognize, usually typos.
 
@@ -81,7 +81,7 @@ allowed_tools: Bash
 
 ### required-fields
 
-**Default:** error
+**Default:** error · **Checks:** subagents
 
 Subagents need `name` and `description`.
 
@@ -98,7 +98,7 @@ You review code.
 
 ### unknown-tool
 
-**Default:** warn · **Fixable** with `--fix`
+**Default:** warn · **Fixable** with `--fix` · **Checks:** every agent file
 
 Tool names in `tools`, `allowed-tools` and `disallowedTools` must be spelled exactly.
 
@@ -116,7 +116,7 @@ tools: read, Grep, Bassh
 
 ### invalid-field-value
 
-**Default:** warn · **Fixable** with `--fix`
+**Default:** warn · **Fixable** with `--fix` · **Checks:** every agent file
 
 Frontmatter values such as `model`, `effort`, `permissionMode` and booleans must be ones the agent accepts.
 
@@ -135,7 +135,7 @@ permissionMode: acceptAll
 
 ### skill-name
 
-**Default:** warn · **Fixable** with `--fix`
+**Default:** warn · **Fixable** with `--fix` · **Checks:** skills
 
 A skill name uses lowercase letters, digits and hyphens, at most 64 characters, and matches its folder.
 
@@ -152,7 +152,7 @@ name: PDF Tools
 
 ### empty-file
 
-**Default:** warn
+**Default:** warn · **Checks:** every agent file
 
 Agent files should have content beyond frontmatter and comments.
 
@@ -160,7 +160,7 @@ An empty instructions file or a skill with no body is usually a leftover. A skil
 
 ### legacy-cursorrules
 
-**Default:** info
+**Default:** info · **Checks:** instruction files
 
 `.cursorrules` is Cursor's legacy rules file; prefer `.cursor/rules/` or `AGENTS.md`.
 
@@ -174,7 +174,7 @@ Example that triggers it:
 
 ### unknown-disable-rule
 
-**Default:** warn
+**Default:** warn · **Checks:** every agent file
 
 Disable comments should name rules that exist.
 
@@ -190,7 +190,7 @@ Example that triggers it:
 
 ### skill-description
 
-**Default:** warn
+**Default:** warn · **Checks:** skills, subagents
 
 Skills and subagents need a description of useful length that fits the listing limit.
 
@@ -213,7 +213,7 @@ description: Database stuff
 
 ### description-trigger
 
-**Default:** warn
+**Default:** warn · **Checks:** skills, subagents
 
 Descriptions should say when to use the skill or subagent, not only what it is.
 
@@ -229,7 +229,7 @@ description: Helpers for the billing service and its database models.
 
 ### overlapping-descriptions
 
-**Default:** warn
+**Default:** warn · **Checks:** the whole project
 
 Two skills (or two subagents) whose descriptions are so similar the agent cannot tell them apart.
 
@@ -242,7 +242,7 @@ When two descriptions cover the same requests, the agent picks one at random or 
 
 ### cursor-rule-activation
 
-**Default:** warn
+**Default:** warn · **Checks:** Cursor rules
 
 A Cursor rule needs `alwaysApply`, `globs` or a `description`, or it is never applied automatically.
 
@@ -259,7 +259,7 @@ Use Tailwind for styling.
 
 ### scope-matches-nothing
 
-**Default:** warn
+**Default:** warn · **Checks:** the whole project
 
 The `paths`, `globs` or `applyTo` patterns of a rule should match at least one file.
 
@@ -279,7 +279,7 @@ Use the compiler's error helpers.
 
 ### file-token-budget
 
-**Default:** warn
+**Default:** warn · **Checks:** every agent file
 
 Each agent file stays within a token budget for its kind.
 
@@ -297,7 +297,7 @@ Long instruction files cost tokens on every request and bury the rules that matt
 
 ### always-loaded-budget
 
-**Default:** warn
+**Default:** warn · **Checks:** the whole project
 
 Everything loaded into every session (root instruction files, unscoped rules and their @imports) stays within budget.
 
@@ -309,7 +309,7 @@ Root CLAUDE.md/AGENTS.md, rules without `paths`, Cursor rules with `alwaysApply`
 
 ### duplicate-content
 
-**Default:** warn
+**Default:** warn · **Checks:** the whole project
 
 The same paragraph or list item appears twice, in one file or across files.
 
@@ -323,7 +323,7 @@ Repeated text costs tokens twice and drifts apart when only one copy gets update
 
 ### broken-link
 
-**Default:** error · **Fixable** with `--fix`
+**Default:** error · **Fixable** with `--fix` · **Checks:** every agent file
 
 Relative markdown links must point to files that exist.
 
@@ -337,7 +337,7 @@ See [deployment](docs/deploy.md) before releasing.
 
 ### broken-path-reference
 
-**Default:** warn
+**Default:** warn · **Checks:** every agent file
 
 File paths written in `code` should exist.
 
@@ -351,7 +351,7 @@ API handlers live in `src/handlers/` and use `src/lib/db.ts`.
 
 ### broken-import
 
-**Default:** error
+**Default:** error · **Checks:** every agent file
 
 `@path` imports in CLAUDE.md, GEMINI.md and Claude rules must point to files that exist.
 
@@ -365,7 +365,7 @@ Architecture: @docs/architecture.md
 
 ### unknown-script
 
-**Default:** error
+**Default:** error · **Checks:** every agent file
 
 Commands like `npm run X`, `pnpm X` or `make X` must refer to scripts and targets that exist.
 
@@ -379,7 +379,7 @@ Before committing, run `npm run lint:fix`.
 
 ### package-manager-mismatch
 
-**Default:** warn · **Fixable** with `--fix`
+**Default:** warn · **Fixable** with `--fix` · **Checks:** every agent file
 
 Commands should use the package manager the repo actually uses.
 
@@ -395,7 +395,7 @@ Run `npm install` and then `npm run dev`.  (repo has pnpm-lock.yaml)
 
 ### conflicting-directives
 
-**Default:** warn
+**Default:** warn · **Checks:** the whole project
 
 Finds "always use X" and "never use X" in instructions that load together.
 
@@ -412,7 +412,7 @@ CLAUDE.md: Always use default exports.
 
 ### emphasis-overuse
 
-**Default:** warn
+**Default:** warn · **Checks:** every agent file
 
 Too many all-caps emphasis words (MUST, NEVER, IMPORTANT) in one file.
 
@@ -431,7 +431,7 @@ You MUST ALWAYS run tests. NEVER skip linting. This is CRITICAL. IMPORTANT: do N
 
 ### vague-instruction
 
-**Default:** info
+**Default:** info · **Checks:** every agent file
 
 Phrases like "follow best practices" or "be careful" that give the agent nothing to act on.
 
@@ -447,7 +447,7 @@ Follow best practices and write clean code. Be careful with the database.
 
 ### secret
 
-**Default:** error
+**Default:** error · **Checks:** every agent file
 
 API keys, tokens and private keys must not be in agent files.
 
@@ -461,7 +461,7 @@ Use this key for the staging API: sk-ant-api03-…
 
 ### dangerous-instruction
 
-**Default:** warn
+**Default:** warn · **Checks:** every agent file
 
 Instructions that make the agent run risky commands or follow remote instructions.
 

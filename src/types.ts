@@ -107,6 +107,12 @@ export interface RuleContext {
   report(finding: ReportInput): void;
 }
 
+/** What `checkFile` gets: the rule context plus the file, which reports default to. */
+export interface FileContext extends Omit<RuleContext, 'report'> {
+  file: AgentFile;
+  report(finding: Omit<ReportInput, 'file'> & { file?: string }): void;
+}
+
 export interface RuleMeta {
   id: string;
   category: Category;
@@ -120,12 +126,17 @@ export interface RuleMeta {
   defaults?: Record<string, unknown>;
   /** Example that triggers the rule, for the docs. */
   example?: string;
+  /** The kinds of file `checkFile` runs on. Omitted means every file. */
+  kinds?: FileKind[];
 }
 
-export interface Rule {
-  meta: RuleMeta;
-  check(ctx: RuleContext): void;
-}
+/**
+ * A rule checks one file at a time with `checkFile` (most rules), or the whole project at once
+ * with `check` (rules that compare files, such as contradictions between them).
+ */
+export type Rule =
+  | { meta: RuleMeta; checkFile(ctx: FileContext): void; check?: undefined }
+  | { meta: RuleMeta; check(ctx: RuleContext): void; checkFile?: undefined };
 
 export type RuleSetting = 'off' | Severity | [Severity | 'off', Record<string, unknown>?];
 
