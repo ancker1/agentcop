@@ -59,7 +59,7 @@ That's an excerpt from [`examples/messy-repo`](examples/messy-repo). Every findi
 
 It finds the files for Claude Code, Codex and other `AGENTS.md` readers, the Agent Skills standard, Cursor, GitHub Copilot, Gemini CLI and Windsurf.
 
-**Built to be trusted.** Before release, agentcop was run on 25 popular open-source repos, including Bun, Playwright, n8n, Sentry, Codex and Anthropic's skills, and tuned until every error it reported there was a real bug. When a check isn't sure, it stays quiet.
+**Built to be trusted.** Before release, agentcop was run on 25 popular open-source repos, including Bun, Playwright, n8n, Sentry, Codex and Anthropic's skills, and tuned until every error it reported there was a real bug. When a check isn't sure, it stays quiet. The bugs it found are real too: its fix for [Playwright's skill frontmatter](https://github.com/microsoft/playwright/pull/44592) was merged upstream.
 
 ## Usage
 
