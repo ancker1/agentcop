@@ -60,7 +60,20 @@ That's an excerpt from [`examples/messy-repo`](examples/messy-repo). Every findi
 
 It finds the files for Claude Code, Codex and other `AGENTS.md` readers, the Agent Skills standard, Cursor, GitHub Copilot, Gemini CLI and Windsurf.
 
-**Built to be trusted.** agentcop is run on 48 popular open-source repos, including React, VS Code, Next.js, Bun, Playwright and Anthropic's skills, and tuned until every error it reported there was a real bug. When a check isn't sure, it stays quiet. The bugs it found are real too: its fix for [Playwright's skill frontmatter](https://github.com/microsoft/playwright/pull/44592) was merged upstream.
+**Built to be trusted.** agentcop is run on 48 popular open-source repos, including React, VS Code, Next.js, Bun, Playwright and Anthropic's skills, and tuned until every error it reported there was a real bug. When a check isn't sure, it stays quiet. The bugs it found are real too: see [Fixed upstream](#fixed-upstream).
+
+### Fixed upstream
+
+Bugs agentcop found in popular repos, and the fixes sent upstream. The status updates live.
+
+| Pull request | What was wrong | Found by | Status |
+| --- | --- | --- | --- |
+| [microsoft/playwright#44592](https://github.com/microsoft/playwright/pull/44592) | A skill description that broke YAML parsing, and `user-invocable` misspelled as `user_invocable` in six skills, so Claude Code ignored it | `frontmatter-syntax`, `unknown-frontmatter-field` | ![status](https://img.shields.io/github/pulls/detail/state/microsoft/playwright/44592?label=) |
+| [react/react#38675](https://github.com/react/react/pull/38675) | Compiler `.claude/rules` scoped with Cursor's `globs:` instead of `paths:`, so they loaded on every request | `unknown-frontmatter-field` | ![status](https://img.shields.io/github/pulls/detail/state/react/react/38675?label=) |
+| [microsoft/vscode#352562](https://github.com/microsoft/vscode/pull/352562) | Broken links in the build instructions | `broken-link` | ![status](https://img.shields.io/github/pulls/detail/state/microsoft/vscode/352562?label=) |
+| [storybookjs/storybook#38106](https://github.com/storybookjs/storybook/pull/38106) | `.cursorrules` describing a test setup that no longer exists | `broken-path-reference` | ![status](https://img.shields.io/github/pulls/detail/state/storybookjs/storybook/38106?label=) |
+| [withastro/astro#18982](https://github.com/withastro/astro/pull/18982) | Code-review skill linking to files that moved | `broken-link` (it also found where they moved) | ![status](https://img.shields.io/github/pulls/detail/state/withastro/astro/18982?label=) |
+| [oven-sh/bun#50234](https://github.com/oven-sh/bun/pull/50234) | Stale paths and a renamed script in `CLAUDE.md` | `broken-path-reference`, `unknown-script` | ![status](https://img.shields.io/github/pulls/detail/state/oven-sh/bun/50234?label=) |
 
 ## Usage
 
