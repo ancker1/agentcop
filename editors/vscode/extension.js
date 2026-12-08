@@ -1,0 +1,43 @@
+// VS Code client for `agentcop lsp`. All checking happens in the language server; this file only
+// starts it for the files agentcop lints.
+const vscode = require('vscode');
+const { LanguageClient } = require('vscode-languageclient/node');
+
+/** The agentcop release this extension was made for: the server runs that version through npx. */
+const AGENTCOP_VERSION = '0.1.3';
+
+/** Files agentcop lints. The server ignores anything else, so this only keeps it from waking up for nothing. */
+const PATTERNS = [
+  '**/{CLAUDE,CLAUDE.local,AGENTS,AGENTS.override,GEMINI}.md',
+  '**/SKILL.md',
+  '**/.claude/{agents,commands,rules}/**/*.md',
+  '**/.cursor/rules/**/*.{md,mdc}',
+  '**/{.cursorrules,.windsurfrules}',
+  '**/.github/copilot-instructions.md',
+  '**/.github/instructions/**/*.instructions.md',
+  '**/.claude/settings{,.local}.json',
+  '**/.mcp.json',
+  '**/hooks/hooks.json',
+  '**/{agents,commands}/*.md',
+];
+
+let client;
+
+function activate(context) {
+  const configured = vscode.workspace.getConfiguration('agentcop').get('command') ?? [];
+  const [command, ...args] = configured.length ? configured : ['npx', '--yes', `agentcop@${AGENTCOP_VERSION}`, 'lsp'];
+  client = new LanguageClient(
+    'agentcop',
+    'agentcop',
+    { command, args, options: { shell: process.platform === 'win32' } },
+    { documentSelector: PATTERNS.map((pattern) => ({ scheme: 'file', pattern })) },
+  );
+  context.subscriptions.push(client);
+  return client.start();
+}
+
+function deactivate() {
+  return client?.stop();
+}
+
+module.exports = { activate, deactivate };

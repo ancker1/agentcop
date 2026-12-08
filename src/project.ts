@@ -188,6 +188,8 @@ export interface LoadOptions {
   files?: string[];
   /** How many files and folders to index before giving up (default 300,000). For tests. */
   pathBudget?: number;
+  /** Text to use instead of what is on disk, by absolute path: unsaved editor buffers. */
+  contents?: Record<string, string>;
 }
 
 export function loadProject(rootArg: string, opts: LoadOptions = {}): Project {
@@ -204,13 +206,15 @@ export function loadProject(rootArg: string, opts: LoadOptions = {}): Project {
     walk(root, '', ignore, paths, 0);
   }
 
+  const overlay = new Map(Object.entries(opts.contents ?? {}).map(([k, v]) => [resolve(k), v]));
+  const readText = (abs: string) => overlay.get(resolve(abs)) ?? readFileSync(abs, 'utf8');
   const files: AgentFile[] = [];
   const configs: ConfigFile[] = [];
   for (const p of paths.sort()) {
     const configKind = classifyConfig(p, root);
     if (configKind) {
       try {
-        configs.push(makeConfigFile(p, join(root, p), configKind, readFileSync(join(root, p), 'utf8')));
+        configs.push(makeConfigFile(p, join(root, p), configKind, readText(join(root, p))));
       } catch {
         // Unreadable: nothing to check.
       }
@@ -222,7 +226,7 @@ export function loadProject(rootArg: string, opts: LoadOptions = {}): Project {
     const abs = join(root, p);
     let text: string;
     try {
-      text = readFileSync(abs, 'utf8');
+      text = readText(abs);
     } catch {
       continue;
     }
@@ -325,7 +329,7 @@ export function loadProject(rootArg: string, opts: LoadOptions = {}): Project {
     read: (p) => {
       try {
         const abs = isAbsolute(p) ? p : join(root, p);
-        return statSync(abs).isFile() ? readFileSync(abs, 'utf8') : undefined;
+        return overlay.get(resolve(abs)) ?? (statSync(abs).isFile() ? readFileSync(abs, 'utf8') : undefined);
       } catch {
         return undefined;
       }

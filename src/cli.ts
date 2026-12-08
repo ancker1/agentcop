@@ -9,6 +9,7 @@ import { runHook } from './hook.ts';
 import { lint } from './lint.ts';
 import { officialRules, rules } from './rules/index.ts';
 import { officialAvailability } from './rules/official.ts';
+import { startServer } from './lsp.ts';
 import { badgeMarkdown } from './score.ts';
 import type { Config } from './types.ts';
 
@@ -19,6 +20,7 @@ Usage
   agentcop <files...>         Lint only these files (for pre-commit hooks)
   agentcop init               Write a starter agentcop.config.json
   agentcop hook               Claude Code hook: lint the file in the PostToolUse JSON on stdin
+  agentcop lsp                Language server over stdio, for editors
 
 Options
   -f, --format <name>    pretty (default), json or sarif
@@ -91,6 +93,12 @@ export function main(argv: string[]): number {
     for (const r of all) {
       process.stdout.write(`${r.meta.id.padEnd(width)}  ${r.meta.severity.padEnd(5)}  ${r.meta.fixable ? 'fix' : '   '}  ${c.dim(r.meta.description)}\n`);
     }
+    return 0;
+  }
+
+  if (positionals[0] === 'lsp') {
+    // Runs until the editor sends `exit` or closes stdin.
+    startServer();
     return 0;
   }
 

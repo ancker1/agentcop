@@ -139,7 +139,7 @@ function toRawFix(raw: string, fx: Fix): Fix {
 
 export function lint(root: string, opts: LintOptions = {}): LintResult {
   const config = opts.config ?? {};
-  const load = () => loadProject(root, { ignore: config.ignore, files: opts.files, pathBudget: opts.pathBudget });
+  const load = () => loadProject(root, { ignore: config.ignore, files: opts.files, pathBudget: opts.pathBudget, contents: opts.contents });
   let project = load();
   const rules = opts.rules ?? (opts.official ? [...allRules, ...officialRules] : allRules);
   let findings = runRules(project, config, rules);

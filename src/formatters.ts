@@ -68,7 +68,7 @@ export function formatPretty(result: LintResult, c: Colors, opts: { cwd?: string
 export const JSON_SCHEMA_VERSION = 1;
 
 /** A fix's offsets as 1-based line and column positions in its file, for editors. */
-function fixRange(result: LintResult, f: Finding): { start: Position; end: Position; text: string } | undefined {
+export function fixRange(result: LintResult, f: Finding): { start: Position; end: Position; text: string } | undefined {
   const file = result.files.find((x) => x.path === f.file);
   if (!f.fix || !file) return undefined;
   const pos = (offset: number): Position => {
@@ -78,7 +78,7 @@ function fixRange(result: LintResult, f: Finding): { start: Position; end: Posit
   };
   return { start: pos(f.fix.start), end: pos(f.fix.end), text: f.fix.text };
 }
-interface Position {
+export interface Position {
   line: number;
   column: number;
 }

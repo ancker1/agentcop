@@ -63,13 +63,14 @@ describe('plugin hook filter', () => {
   });
 });
 
-describe('plugin release metadata', () => {
-  it('names the same agentcop version everywhere as package.json', () => {
+describe('release metadata', () => {
+  it('names the same agentcop version in the plugin and the VS Code extension as package.json', () => {
     const read = (p: string) => readFileSync(join(import.meta.dirname, '..', p), 'utf8');
     const { version } = JSON.parse(read('package.json')) as { version: string };
     expect((JSON.parse(read('plugin/.claude-plugin/plugin.json')) as { version: string }).version).toBe(version);
     const pinned = [...read('plugin/skills/agentcop/SKILL.md').matchAll(/agentcop@(\d+\.\d+\.\d+)/g)].map((m) => m[1]);
     expect(pinned.length).toBeGreaterThan(0);
     expect(new Set(pinned)).toEqual(new Set([version]));
+    expect(/AGENTCOP_VERSION = '([^']+)'/.exec(read('editors/vscode/extension.js'))?.[1]).toBe(version);
   });
 });

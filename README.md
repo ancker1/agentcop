@@ -89,6 +89,10 @@ The plugin lints each agent file right after Claude writes or edits it, and hand
 
 The hook only runs on agent files (CLAUDE.md, AGENTS.md, skills, subagents, rules) and Claude Code config (settings, plugin hooks, `.mcp.json`), reports errors and warnings but not info, and never blocks an edit. It needs Node 22.18 or later. To use it without the plugin, add `npx --yes agentcop hook` as a `PostToolUse` command hook for `Write|Edit`.
 
+## Editors
+
+`agentcop lsp` is a language server: it shows findings as you type, before you save, and offers agentcop's fixes as quick fixes. Point any LSP client at `npx --yes agentcop lsp` for Markdown and JSON files. A VS Code extension that wraps it is in [editors/vscode](editors/vscode) (not on the Marketplace yet), with a Neovim example.
+
 ## CI
 
 ```yaml
