@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - **MCP config of other tools.** `mcp-server` and `config-syntax` now check `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json` and `.codex/config.toml` as well as `.mcp.json`: servers that cannot start, servers under another tool's key (`mcpServers` in VS Code, which reads `servers`), Codex servers with both `command` and `url`, scripts that don't exist (including `${workspaceFolder}/...` paths), and variables the tool doesn't expand (`${env:TOKEN}` or `${input:id}` in `.mcp.json`, a VS Code `${input:id}` with no matching input). `secret` covers these files too. Codex's config is read with `smol-toml`, a new dependency with no dependencies of its own.
 - New rule `agents-md-ignored`: an `AGENTS.md` that Claude Code never reads, because a `CLAUDE.md` beside or above it takes its place and does not import it. That includes per-package `AGENTS.md` files under a root `CLAUDE.md` that is just `@AGENTS.md`, a common monorepo layout. The message counts the lines Claude misses; a `CLAUDE.md` that only links to `AGENTS.md` is info.

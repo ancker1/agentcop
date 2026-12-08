@@ -1,6 +1,6 @@
 {
   "name": "agentcop",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "description": "Lints CLAUDE.md, AGENTS.md, skills, subagents, rules and MCP config as Claude edits them, and hands the problems back so Claude fixes them.",
   "author": { "name": "ancker1", "url": "https://github.com/ancker1" },
   "homepage": "https://github.com/ancker1/agentcop",

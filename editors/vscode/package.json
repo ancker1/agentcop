@@ -2,7 +2,7 @@
   "name": "agentcop",
   "displayName": "agentcop",
   "description": "Lint CLAUDE.md, AGENTS.md, skills, subagents, Cursor rules and Claude Code settings as you type.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "ancker1",
   "license": "MIT",
   "icon": "icon.png",

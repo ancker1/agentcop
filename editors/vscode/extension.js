@@ -4,7 +4,7 @@ const vscode = require('vscode');
 const { LanguageClient } = require('vscode-languageclient/node');
 
 /** The agentcop release this extension was made for: the server runs that version through npx. */
-const AGENTCOP_VERSION = '0.1.3';
+const AGENTCOP_VERSION = '0.2.0';
 
 /** Files agentcop lints. The server ignores anything else, so this only keeps it from waking up for nothing. */
 const PATTERNS = [

@@ -1,6 +1,6 @@
 {
   "name": "agentcop",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "description": "Lint your AI agent instructions and config: CLAUDE.md, AGENTS.md, skills, subagents, Cursor rules and MCP config. Catches stale references, broken skills, ignored files and context bloat.",
   "type": "module",
   "bin": {
