@@ -40,3 +40,39 @@ jobs:
           node-version: '22.18'
       - name: Built CLI runs on the oldest supported Node (22.18)
         run: node dist/cli.js examples/clean-repo --min-score 100
+
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npm ci && npm run build
+      - name: Action passes on the clean example
+        id: clean
+        uses: ./
+        with:
+          path: examples/clean-repo
+          version: local
+          sarif: 'false'
+          min-score: 100
+      - name: Action fails on the messy example
+        id: messy
+        continue-on-error: true
+        uses: ./
+        with:
+          path: examples/messy-repo
+          version: local
+          sarif: 'false'
+      - name: Check outputs
+        env:
+          CLEAN: ${{ steps.clean.outputs.score }}
+          MESSY: ${{ steps.messy.outcome }}
+          SARIF: ${{ steps.clean.outputs.sarif-file }}
+        run: |
+          test "$CLEAN" = 100
+          test "$MESSY" = failure
+          test -f "$SARIF"
+          case "$SARIF" in "$GITHUB_WORKSPACE"/*) echo "SARIF written into the checkout"; exit 1;; esac
+          test -z "$(git status --porcelain)"

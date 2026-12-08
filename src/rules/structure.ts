@@ -1,5 +1,6 @@
 import { dirName, fileDir } from '../project.ts';
 import { frontLine, frontString, offsetOf } from '../parse.ts';
+import { disableComments } from '../suppress.ts';
 import { closest } from '../text.ts';
 import type { AgentFile, FileKind, Fix, Rule } from '../types.ts';
 
@@ -186,6 +187,34 @@ export const emptyFile: Rule = {
     for (const f of project.files) {
       const content = f.body.replace(/<!--[\s\S]*?-->/g, '').trim();
       if (content === '') report({ file: f.path, line: 1, message: `This ${KIND_LABEL[f.kind]} file has no content.` });
+    }
+  },
+};
+
+export const unknownDisableRule: Rule = {
+  meta: {
+    id: 'unknown-disable-rule',
+    category: 'structure',
+    severity: 'warn',
+    description: 'Disable comments should name rules that exist.',
+    rationale:
+      'A disable comment with a misspelled rule id (`<!-- agentcop-disable-next-line broken-links -->`) silences nothing, so the finding it was meant to hide keeps failing CI, or the author assumes it is handled. Comments shown in code blocks are examples and are not checked.',
+    example: '<!-- agentcop-disable-next-line broken-links -->',
+  },
+  check({ project, ruleIds, report }) {
+    for (const f of project.files) {
+      for (const c of disableComments(f)) {
+        for (const id of c.ids) {
+          if (ruleIds.has(id)) continue;
+          const guess = closest(id, [...ruleIds]);
+          report({
+            file: f.path,
+            line: c.line,
+            column: c.column,
+            message: `Disable comment names an unknown rule \`${id}\`, so it silences nothing.${guess ? ` Did you mean \`${guess}\`?` : ''}`,
+          });
+        }
+      }
     }
   },
 };

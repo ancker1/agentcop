@@ -4,9 +4,8 @@ import { alwaysLoadedContext } from './imports.ts';
 import { loadProject, type LoadOptions } from './project.ts';
 import { rules as allRules } from './rules/index.ts';
 import { computeScore } from './score.ts';
+import { disableComments } from './suppress.ts';
 import type { AgentFile, Config, Finding, Fix, LintResult, Project, Rule } from './types.ts';
-
-const DISABLE_RE = /<!--\s*agentcop-disable(-next-line|-line)?\b([^>]*?)-->/g;
 
 interface Suppressions {
   file: Set<string> | 'all' | null;
@@ -15,22 +14,16 @@ interface Suppressions {
 
 function suppressions(f: AgentFile): Suppressions {
   const s: Suppressions = { file: null, lines: new Map() };
-  f.lines.forEach((text, i) => {
-    DISABLE_RE.lastIndex = 0;
-    let m: RegExpExecArray | null;
-    while ((m = DISABLE_RE.exec(text))) {
-      const ids = m[2]!.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
-      const target: Set<string> | 'all' = ids.length ? new Set(ids) : 'all';
-      if (!m[1]) {
-        if (target === 'all' || s.file === 'all') s.file = 'all';
-        else s.file = new Set([...(s.file ?? []), ...target]);
-      } else {
-        const line = m[1] === '-next-line' ? i + 2 : i + 1;
-        const prev = s.lines.get(line);
-        s.lines.set(line, target === 'all' || prev === 'all' ? 'all' : new Set([...(prev ?? []), ...target]));
-      }
+  for (const c of disableComments(f)) {
+    const target: Set<string> | 'all' = c.ids.length ? new Set(c.ids) : 'all';
+    if (c.scope === 'file') {
+      if (target === 'all' || s.file === 'all') s.file = 'all';
+      else s.file = new Set([...(s.file ?? []), ...target]);
+    } else {
+      const prev = s.lines.get(c.scope);
+      s.lines.set(c.scope, target === 'all' || prev === 'all' ? 'all' : new Set([...(prev ?? []), ...target]));
     }
-  });
+  }
   return s;
 }
 
@@ -50,14 +43,16 @@ export interface LintOptions extends LoadOptions {
 export function runRules(project: Project, config: Config, rules: Rule[] = allRules): Finding[] {
   const findings: Finding[] = [];
   const sups = new Map(project.files.map((f) => [f.path, suppressions(f)]));
+  const ruleIds = new Set([...allRules, ...rules].map((r) => r.meta.id));
   for (const rule of rules) {
-    const r = resolveRule(rule.meta.id, config);
+    const r = resolveRule(rule, config);
     if (r.severity === 'off') continue;
     const severity = r.severity;
     try {
       rule.check({
         project,
         options: r.options,
+        ruleIds,
         report: (input) => {
           const finding: Finding = {
             ruleId: rule.meta.id,
@@ -94,9 +89,31 @@ export function applyFixes(text: string, fixes: Fix[]): { text: string; applied:
   return { text: out, applied };
 }
 
+/**
+ * Fix offsets point into the text with `\r\n` turned into `\n`. Map them onto the file as it is on
+ * disk, so line endings outside the fix stay as they were, even in a file that mixes them. New
+ * lines in the replacement take the ending of the line the fix starts on.
+ */
+function toRawFix(raw: string, fx: Fix): Fix {
+  if (!raw.includes('\r')) return fx;
+  const toRaw = (offset: number) => {
+    let normalized = 0;
+    let i = 0;
+    for (; i < raw.length && normalized < offset; i++) {
+      if (raw[i] === '\r' && raw[i + 1] === '\n') continue;
+      normalized++;
+    }
+    return i;
+  };
+  const start = toRaw(fx.start);
+  const lineEnd = raw.indexOf('\n', start);
+  const eol = lineEnd > 0 && raw[lineEnd - 1] === '\r' ? '\r\n' : '\n';
+  return { start, end: toRaw(fx.end), text: eol === '\n' ? fx.text : fx.text.replace(/\n/g, '\r\n') };
+}
+
 export function lint(root: string, opts: LintOptions = {}): LintResult {
   const config = opts.config ?? {};
-  const load = () => loadProject(root, { ignore: config.ignore, files: opts.files });
+  const load = () => loadProject(root, { ignore: config.ignore, files: opts.files, pathBudget: opts.pathBudget });
   let project = load();
   let findings = runRules(project, config, opts.rules);
   let fixed = 0;
@@ -109,11 +126,10 @@ export function lint(root: string, opts: LintOptions = {}): LintResult {
       if (byFile.size === 0) break;
       for (const [path, fixes] of byFile) {
         const file = project.files.find((x) => x.path === path)!;
-        const { text, applied } = applyFixes(file.text, fixes);
+        const raw = project.read(path) ?? file.text;
+        const { text, applied } = applyFixes(raw, fixes.map((fx) => toRawFix(raw, fx)));
         fixed += applied;
-        // Offsets are into the LF-normalized text; write back with the file's own line endings.
-        const crlf = /\r\n/.test(project.read(path) ?? '');
-        writeFileSync(file.absPath, crlf ? text.replace(/\n/g, '\r\n') : text);
+        writeFileSync(file.absPath, text);
       }
       project = load();
       findings = runRules(project, config, opts.rules);

@@ -4,7 +4,7 @@ import { conflictingDirectives } from './consistency.ts';
 import { scopeMatchesNothing } from './scope.ts';
 import { dangerousInstruction, secret } from './safety.ts';
 import { brokenImport, brokenLink, brokenPathReference, packageManagerMismatch, unknownScript } from './stale.ts';
-import { emptyFile, legacyCursorrules, frontmatterSyntax, invalidFieldValue, requiredFields, skillName, unknownFrontmatterField, unknownTool } from './structure.ts';
+import { emptyFile, legacyCursorrules, unknownDisableRule, frontmatterSyntax, invalidFieldValue, requiredFields, skillName, unknownFrontmatterField, unknownTool } from './structure.ts';
 import { emphasisOveruse, vagueInstruction } from './style.ts';
 import { cursorRuleActivation, descriptionTrigger, overlappingDescriptions, skillDescription } from './triggering.ts';
 
@@ -17,6 +17,7 @@ export const rules: Rule[] = [
   skillName,
   emptyFile,
   legacyCursorrules,
+  unknownDisableRule,
   skillDescription,
   descriptionTrigger,
   overlappingDescriptions,

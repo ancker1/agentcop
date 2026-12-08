@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { ruleById, rules } from './rules/index.ts';
 import { closest } from './text.ts';
-import type { Config, RuleSetting, Severity } from './types.ts';
+import type { Config, Rule, RuleSetting, Severity } from './types.ts';
 
 export const CONFIG_FILES = ['agentcop.config.json', '.agentcoprc.json', '.agentcoprc'];
 
@@ -10,7 +10,11 @@ export class ConfigError extends Error {}
 
 export interface ResolvedRule {
   severity: Severity | 'off';
-  /** True when the user set the severity, which then overrides per-finding severities. */
+  /**
+   * True when the user set a severity other than the rule's default, which then overrides the
+   * severity of every finding. Setting the default severity (often just to pass options) keeps
+   * per-finding severities: `["warn", { minChars: 100 }]` doesn't turn info findings into warnings.
+   */
   explicit: boolean;
   options: Record<string, unknown>;
 }
@@ -72,10 +76,17 @@ function validate(json: unknown, path: string): Config {
     }
     if (Array.isArray(setting) && setting[1] !== undefined) {
       const defaults = ruleById.get(id)!.meta.defaults ?? {};
-      for (const opt of Object.keys(setting[1])) {
+      if (!setting[1] || typeof setting[1] !== 'object' || Array.isArray(setting[1])) {
+        throw new ConfigError(`${path}: the options for rule "${id}" must be an object.`);
+      }
+      for (const [opt, value] of Object.entries(setting[1])) {
         if (!(opt in defaults)) {
           const known = Object.keys(defaults);
           throw new ConfigError(`${path}: rule "${id}" has no option "${opt}".${known.length ? ` Options: ${known.join(', ')}.` : ''}`);
+        }
+        const want = typeOf(defaults[opt]);
+        if (want !== 'unknown' && typeOf(value) !== want) {
+          throw new ConfigError(`${path}: option "${opt}" of rule "${id}" must be a ${want}, got ${JSON.stringify(value)}.`);
         }
       }
     }
@@ -83,13 +94,21 @@ function validate(json: unknown, path: string): Config {
   return cfg;
 }
 
-export function resolveRule(id: string, config: Config): ResolvedRule {
-  const rule = ruleById.get(id)!;
-  const setting: RuleSetting | undefined = config.rules?.[id];
+/** An option value's type, as config validation names it. */
+function typeOf(v: unknown): 'number' | 'boolean' | 'string' | 'list' | 'object' | 'unknown' {
+  if (typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string') return typeof v as 'number' | 'boolean' | 'string';
+  if (Array.isArray(v)) return 'list';
+  if (v && typeof v === 'object') return 'object';
+  return 'unknown';
+}
+
+/** The effective severity and options of a rule, built in or custom. */
+export function resolveRule(rule: Rule, config: Config): ResolvedRule {
+  const setting: RuleSetting | undefined = config.rules?.[rule.meta.id];
   const defaults = rule.meta.defaults ?? {};
   if (setting === undefined) return { severity: rule.meta.severity, explicit: false, options: { ...defaults } };
-  if (Array.isArray(setting)) return { severity: setting[0], explicit: true, options: { ...defaults, ...(setting[1] ?? {}) } };
-  return { severity: setting, explicit: true, options: { ...defaults } };
+  const [severity, options] = Array.isArray(setting) ? [setting[0], setting[1] ?? {}] : [setting, {}];
+  return { severity, explicit: severity !== rule.meta.severity, options: { ...defaults, ...options } };
 }
 
 export const STARTER_CONFIG = `{

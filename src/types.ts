@@ -102,6 +102,8 @@ export type ReportInput = Omit<Finding, 'ruleId' | 'severity' | 'column'> & { co
 export interface RuleContext {
   project: Project;
   options: Record<string, unknown>;
+  /** Ids of every rule agentcop knows in this run, custom rules included. */
+  ruleIds: ReadonlySet<string>;
   report(finding: ReportInput): void;
 }
 

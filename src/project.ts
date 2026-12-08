@@ -92,29 +92,34 @@ interface PathIndex {
   complete: boolean;
 }
 
-function buildPathIndex(root: string): PathIndex {
+function buildPathIndex(root: string, budgetLimit = 300_000): PathIndex {
   const index = new Map<string, string[]>();
-  let budget = 300_000;
-  const visit = (dir: string, depth: number) => {
-    if (depth > 20 || budget <= 0) return;
+  let budget = budgetLimit;
+  // Breadth-first, so one deep folder can't use up the budget before the top levels are indexed.
+  const queue: { dir: string; depth: number }[] = [{ dir: '', depth: 0 }];
+  let complete = true;
+  for (let q = 0; q < queue.length; q++) {
+    const { dir, depth } = queue[q]!;
     let entries: import('node:fs').Dirent[];
     try {
       entries = readdirSync(join(root, dir), { withFileTypes: true });
     } catch {
-      return;
+      continue;
     }
     for (const e of entries) {
-      if (--budget <= 0) return;
       if (e.isDirectory() && (SKIP_DIRS.has(e.name) || e.name === '.git')) continue;
+      if (--budget < 0) return { byName: index, complete: false };
       const rel = dir ? `${dir}/${e.name}` : e.name;
       const list = index.get(e.name);
       if (list) list.push(rel);
       else index.set(e.name, [rel]);
-      if (e.isDirectory()) visit(rel, depth + 1);
+      if (e.isDirectory()) {
+        if (depth < 20) queue.push({ dir: rel, depth: depth + 1 });
+        else complete = false;
+      }
     }
-  };
-  visit('', 0);
-  return { byName: index, complete: budget > 0 };
+  }
+  return { byName: index, complete };
 }
 
 /** The package manager a folder declares: its `packageManager` field or single lockfile. Undefined if it says nothing. */
@@ -180,6 +185,8 @@ export interface LoadOptions {
   ignore?: string[];
   /** Lint only these files (absolute or relative to cwd) instead of discovering. */
   files?: string[];
+  /** How many files and folders to index before giving up (default 300,000). For tests. */
+  pathBudget?: number;
 }
 
 export function loadProject(rootArg: string, opts: LoadOptions = {}): Project {
@@ -253,7 +260,7 @@ export function loadProject(rootArg: string, opts: LoadOptions = {}): Project {
   /** Script names, and names that may be runnable binaries, from every package.json in the repo. */
   const scanPackages = () => {
     if (packages) return packages;
-    index ??= buildPathIndex(root);
+    index ??= buildPathIndex(root, opts.pathBudget);
     packages = { scripts: new Set(), bins: new Set() };
     for (const p of index.byName.get('package.json') ?? []) {
       // Test fixtures are not packages anyone runs scripts in.
@@ -312,20 +319,23 @@ export function loadProject(rootArg: string, opts: LoadOptions = {}): Project {
       }
     },
     scriptsFor,
-    scriptAnywhere: (name: string) => scanPackages().scripts.has(name),
-    binAnywhere: (name: string) => scanPackages().bins.has(name),
+    // When the index stopped early, "is it anywhere in the repo?" is unknown. Answer yes, so a rule
+    // skips the check rather than reporting something that exists as missing.
+    scriptAnywhere: (name: string) => scanPackages().scripts.has(name) || !index!.complete,
+    binAnywhere: (name: string) => scanPackages().bins.has(name) || !index!.complete,
     existsAnywhere: (tail: string) => {
-      index ??= buildPathIndex(root);
+      index ??= buildPathIndex(root, opts.pathBudget);
+      if (!index.complete) return true;
       const t = tail.replace(/^\/+|\/+$/g, '');
       const last = t.split('/').pop()!;
       return (index.byName.get(last) ?? []).some((p) => p === t || p.endsWith(`/${t}`));
     },
     pathsNamed: (name: string) => {
-      index ??= buildPathIndex(root);
+      index ??= buildPathIndex(root, opts.pathBudget);
       return (index.byName.get(name) ?? []).filter((p) => !p.split('/').some((s) => FIXTURE_DIRS.has(s)));
     },
     allPaths: () => {
-      index ??= buildPathIndex(root);
+      index ??= buildPathIndex(root, opts.pathBudget);
       if (!index.complete) return undefined;
       allPathsCache ??= [...index.byName.values()].flat().sort();
       return allPathsCache;
@@ -340,7 +350,7 @@ export function loadProject(rootArg: string, opts: LoadOptions = {}): Project {
     },
     makeTargetAnywhere: (name: string) => {
       if (!allMakeTargets) {
-        index ??= buildPathIndex(root);
+        index ??= buildPathIndex(root, opts.pathBudget);
         allMakeTargets = new Set();
         for (const m of MAKEFILES) {
           for (const p of index.byName.get(m) ?? []) {
@@ -349,7 +359,7 @@ export function loadProject(rootArg: string, opts: LoadOptions = {}): Project {
           }
         }
       }
-      return allMakeTargets.has(name);
+      return allMakeTargets.has(name) || !index!.complete;
     },
     packageManager: detectPackageManager(root) ?? null,
     packageManagerFor: (dir: string) => {

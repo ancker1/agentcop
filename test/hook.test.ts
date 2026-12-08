@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { runHook } from '../src/hook.ts';
@@ -28,5 +30,39 @@ describe('Claude Code hook', () => {
     expect(runHook(payload(root, join(root, 'missing.md')))).toEqual({ code: 0, stderr: '' });
     expect(runHook('not json')).toEqual({ code: 0, stderr: '' });
     expect(runHook('{}')).toEqual({ code: 0, stderr: '' });
+  });
+});
+
+describe('plugin hook filter', () => {
+  const FILTER = join(import.meta.dirname, '..', 'plugin', 'hooks', 'filter.mjs');
+  const CLI = join(import.meta.dirname, '..', 'src', 'cli.ts');
+  const runFilter = (input: string, command = `"${process.execPath}" "${CLI}" hook`) =>
+    spawnSync(process.execPath, [FILTER], { input, encoding: 'utf8', env: { ...process.env, AGENTCOP_HOOK_COMMAND: command } });
+  it('skips files agentcop never lints without starting agentcop', () => {
+    const r = runFilter(payload('/repo', '/repo/src/a.ts'), 'exit 7');
+    expect(r.status).toBe(0);
+    expect(r.stderr).toBe('');
+  });
+  it('runs agentcop for agent files and passes on its exit code and message', () => {
+    const root = repo({ 'CLAUDE.md': '# Repo\n\nSee [guide](docs/gone.md).\n' });
+    const r = runFilter(payload(root, join(root, 'CLAUDE.md')));
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('[broken-link]');
+  });
+  it('stays silent when agentcop cannot be started', () => {
+    const root = repo({ 'CLAUDE.md': '# Repo\n' });
+    const r = runFilter(payload(root, join(root, 'CLAUDE.md')), 'definitely-not-a-command-xyz');
+    expect(r.status).toBe(0);
+  });
+});
+
+describe('plugin release metadata', () => {
+  it('names the same agentcop version everywhere as package.json', () => {
+    const read = (p: string) => readFileSync(join(import.meta.dirname, '..', p), 'utf8');
+    const { version } = JSON.parse(read('package.json')) as { version: string };
+    expect((JSON.parse(read('plugin/.claude-plugin/plugin.json')) as { version: string }).version).toBe(version);
+    const pinned = [...read('plugin/skills/agentcop/SKILL.md').matchAll(/agentcop@(\d+\.\d+\.\d+)/g)].map((m) => m[1]);
+    expect(pinned.length).toBeGreaterThan(0);
+    expect(new Set(pinned)).toEqual(new Set([version]));
   });
 });

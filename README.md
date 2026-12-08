@@ -45,7 +45,7 @@ That's an excerpt from [`examples/messy-repo`](examples/messy-repo). Every findi
 
 ## What it checks
 
-26 rules, each documented with the reasoning and an example in [docs/rules.md](docs/rules.md).
+27 rules, each documented with the reasoning and an example in [docs/rules.md](docs/rules.md).
 
 | | |
 | --- | --- |

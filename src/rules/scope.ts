@@ -96,6 +96,8 @@ export const scopeMatchesNothing: Rule = {
     example: '---\npaths:\n  - "compiler/packages/**/*.ts"\n---\nUse the compiler\'s error helpers.',
   },
   check({ project, report }) {
+    // Listing every path in the repo is the expensive part; skip it when no file is scoped.
+    if (!project.files.some((f) => scopeOf(f))) return;
     const all = project.allPaths();
     if (!all) return;
     const cache = new Map<string, string[]>();

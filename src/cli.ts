@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { CONFIG_FILES, ConfigError, findConfig, loadConfigFile, STARTER_CONFIG } from './config.ts';
@@ -22,6 +22,8 @@ Usage
 Options
   -f, --format <name>    pretty (default), json or sarif
   -o, --output <file>    Write the report to a file instead of stdout
+      --json-file <file>  Also write a JSON report, whatever the format
+      --sarif-file <file> Also write a SARIF report, whatever the format
       --fix              Fix what can be fixed automatically
   -c, --config <file>    Use this config file
   -q, --quiet            Report errors only
@@ -55,6 +57,8 @@ export function main(argv: string[]): number {
       options: {
         format: { type: 'string', short: 'f', default: 'pretty' },
         output: { type: 'string', short: 'o' },
+        'json-file': { type: 'string' },
+        'sarif-file': { type: 'string' },
         fix: { type: 'boolean', default: false },
         config: { type: 'string', short: 'c' },
         quiet: { type: 'boolean', short: 'q', default: false },
@@ -128,6 +132,9 @@ export function main(argv: string[]): number {
     else if (positionals.length > 0) {
       const missing = positionals.find((p) => !existsSync(p));
       if (missing) throw new ConfigError(`No such file or folder: ${missing}`);
+      // Paths are linted relative to the current folder; one outside it would be skipped silently.
+      const outside = positionals.find((p) => relative(resolve(root), resolve(p)).startsWith('..'));
+      if (outside) throw new ConfigError(`${outside} is outside the current folder. Run agentcop from a folder that contains it.`);
       files = positionals;
     }
     let config: Config = {};
@@ -138,6 +145,10 @@ export function main(argv: string[]): number {
     // Count before --quiet hides warnings, so --max-warnings still applies.
     const errors = result.findings.filter((f) => f.severity === 'error').length;
     const warnings = result.findings.filter((f) => f.severity === 'warn').length;
+    // Extra reports, for the GitHub Action, which needs SARIF and JSON from the same run. Written
+    // before --quiet filters findings, so they always hold the full result.
+    if (o['json-file']) writeFileSync(o['json-file'], `${formatJson(result)}\n`);
+    if (o['sarif-file']) writeFileSync(o['sarif-file'], `${formatSarif(result, version())}\n`);
     if (o.quiet) result.findings = result.findings.filter((f) => f.severity === 'error');
 
     let report: string;
