@@ -64,7 +64,7 @@ runs:
       run: |
         version="$AC_VERSION"
         if [ -z "$version" ]; then
-          version=$(node -p "require(process.argv[1]).version" "$AC_ACTION_PATH/package.json")
+          version=$(node -e "process.stdout.write(String(require(process.argv[1]).version))" "$AC_ACTION_PATH/package.json")
         fi
         sarif="$RUNNER_TEMP/agentcop.sarif"
         json="$RUNNER_TEMP/agentcop.json"
@@ -83,7 +83,7 @@ runs:
         fi
         echo "status=$status" >> "$GITHUB_OUTPUT"
         if [ -f "$sarif" ]; then echo "sarif=$sarif" >> "$GITHUB_OUTPUT"; fi
-        if [ -f "$json" ]; then echo "score=$(node -p "require(process.argv[1]).score" "$json")" >> "$GITHUB_OUTPUT"; fi
+        if [ -f "$json" ]; then echo "score=$(node -e "process.stdout.write(String(require(process.argv[1]).score))" "$json")" >> "$GITHUB_OUTPUT"; fi
 
     - if: inputs.sarif == 'true' && always() && steps.lint.outputs.sarif != ''
       uses: github/codeql-action/upload-sarif@v4
