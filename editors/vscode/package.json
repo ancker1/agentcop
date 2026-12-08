@@ -2,13 +2,21 @@
   "name": "agentcop",
   "displayName": "agentcop",
   "description": "Lint CLAUDE.md, AGENTS.md, skills, subagents, Cursor rules and Claude Code settings as you type.",
-  "version": "0.0.1",
-  "private": true,
+  "version": "0.1.0",
   "publisher": "ancker1",
   "license": "MIT",
-  "repository": { "type": "git", "url": "https://github.com/ancker1/agentcop", "directory": "editors/vscode" },
-  "engines": { "vscode": "^1.90.0" },
-  "categories": ["Linters"],
+  "icon": "icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ancker1/agentcop",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Linters"
+  ],
   "main": "./extension.js",
   "activationEvents": [
     "workspaceContains:**/{CLAUDE.md,AGENTS.md,GEMINI.md,SKILL.md,.mcp.json}",
@@ -21,7 +29,9 @@
       "properties": {
         "agentcop.command": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "default": [],
           "markdownDescription": "Command that starts the agentcop language server, such as `[\"node\", \"/path/to/agentcop/dist/cli.js\", \"lsp\"]`. Empty runs `npx --yes agentcop@<version> lsp`."
         }
@@ -30,5 +40,19 @@
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"
+  },
+  "keywords": [
+    "claude",
+    "claude code",
+    "agents.md",
+    "cursor rules",
+    "copilot instructions",
+    "skills",
+    "mcp",
+    "lint"
+  ],
+  "galleryBanner": {
+    "color": "#1e293b",
+    "theme": "dark"
   }
 }

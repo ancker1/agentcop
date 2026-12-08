@@ -1,22 +1,27 @@
 # agentcop for VS Code
 
-Shows agentcop's findings in the editor as you type, with its fixes as quick fixes, for `CLAUDE.md`, `AGENTS.md`, skills, subagents, Cursor and Copilot rules, and Claude Code settings, plugin hooks and `.mcp.json`.
+Shows [agentcop](https://github.com/ancker1/agentcop)'s findings in the editor as you type, with its fixes as quick fixes (Ctrl+. / Cmd+.), for:
 
-The extension is a thin client: it starts `agentcop lsp`, the language server in the agentcop package, so every rule and its config behave as on the command line. Other editors can use the same server; see [Other editors](#other-editors).
+- `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.github/copilot-instructions.md`, `.cursorrules`
+- skills (`SKILL.md`), subagents, slash commands and rules in `.claude/`
+- Cursor rules in `.cursor/rules/`
+- Claude Code settings, plugin hooks and `.mcp.json`
 
-**Status:** not published to the Marketplace yet. To try it:
+It catches broken links and paths, scripts that don't exist, frontmatter that won't parse, misspelled fields and tool names, descriptions that won't trigger, rules whose patterns match no files, hooks and permission rules that never run, secrets, and more. Every rule is documented in [docs/rules.md](https://github.com/ancker1/agentcop/blob/main/docs/rules.md).
 
-```sh
-cd editors/vscode
-npm install
-code --extensionDevelopmentPath="$PWD"
-```
+## Requirements
 
-By default it runs `npx --yes agentcop@<version> lsp`. To use a local checkout, set `agentcop.command` to `["node", "/path/to/agentcop/src/cli.ts", "lsp"]`.
+Node.js 22.18 or later on your `PATH`. The extension starts the agentcop language server with `npx`, so there is nothing else to install.
+
+## Settings
+
+- `agentcop.command`: the command that starts the language server, such as `["node", "/path/to/agentcop/dist/cli.js", "lsp"]`. Empty (the default) runs `npx --yes agentcop@<version> lsp`.
+
+agentcop reads `agentcop.config.json` (or an `"agentcop"` block in `package.json`) from your project, as on the command line, to change severities or turn rules off. In Markdown files, `<!-- agentcop-disable-next-line rule-id -->` silences one line.
 
 ## Other editors
 
-Any LSP client can start `npx --yes agentcop lsp` over stdio for Markdown and JSON files. For Neovim:
+The extension is a thin client for `agentcop lsp`, a language server that any LSP client can start over stdio. For Neovim:
 
 ```lua
 vim.lsp.config('agentcop', {
@@ -26,3 +31,13 @@ vim.lsp.config('agentcop', {
 })
 vim.lsp.enable('agentcop')
 ```
+
+## Developing
+
+```sh
+cd editors/vscode
+npm install
+code --extensionDevelopmentPath="$PWD"
+```
+
+Set `agentcop.command` to `["node", "/path/to/agentcop/src/cli.ts", "lsp"]` to run the server from a checkout.
