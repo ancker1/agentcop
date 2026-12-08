@@ -1,14 +1,30 @@
-// Claude Code's JSON configuration: settings, MCP servers and plugin hooks.
+// Agent configuration files: Claude Code settings, MCP servers and plugin hooks, and other tools' MCP config.
 import { existsSync } from 'node:fs';
 import { join, posix } from 'node:path';
+import { parse as parseToml, TomlError } from 'smol-toml';
 import { isMap, isScalar, isSeq, parseDocument, type Node } from 'yaml';
 import type { ConfigFile, ConfigKind } from './types.ts';
+
+/** For each kind of config file: how the docs name it, and the tool that reads it. */
+export const CONFIG_KINDS: Record<ConfigKind, { label: string; tool: string }> = {
+  settings: { label: '`.claude/settings.json`', tool: 'Claude Code' },
+  mcp: { label: '`.mcp.json`', tool: 'Claude Code' },
+  'plugin-hooks': { label: 'plugin `hooks/hooks.json`', tool: 'Claude Code' },
+  'cursor-mcp': { label: '`.cursor/mcp.json`', tool: 'Cursor' },
+  'vscode-mcp': { label: '`.vscode/mcp.json`', tool: 'VS Code' },
+  'gemini-settings': { label: '`.gemini/settings.json`', tool: 'Gemini CLI' },
+  'codex-config': { label: '`.codex/config.toml`', tool: 'Codex' },
+};
 
 /** Decide what kind of config file a path is, or null if it is not one. */
 export function classifyConfig(path: string, root?: string): ConfigKind | null {
   const p = path.replaceAll('\\', '/');
   if (/(^|\/)\.claude\/settings(\.local)?\.json$/.test(p)) return 'settings';
   if (/(^|\/)\.mcp\.json$/.test(p)) return 'mcp';
+  if (/(^|\/)\.cursor\/mcp\.json$/.test(p)) return 'cursor-mcp';
+  if (/(^|\/)\.vscode\/mcp\.json$/.test(p)) return 'vscode-mcp';
+  if (/(^|\/)\.gemini\/settings\.json$/.test(p)) return 'gemini-settings';
+  if (/(^|\/)\.codex\/config\.toml$/.test(p)) return 'codex-config';
   const m = /^(?:(.*)\/)?hooks\/hooks\.json$/.exec(p);
   if (m && root && existsSync(join(root, m[1] ?? '', '.claude-plugin', 'plugin.json'))) return 'plugin-hooks';
   return null;
@@ -47,9 +63,9 @@ function stripJsonc(text: string): string {
 const baseDirOf = (path: string, kind: ConfigKind): string => {
   const dir = posix.dirname(path);
   const up = (d: string) => (d === '.' ? '' : d);
-  if (kind === 'settings') return up(posix.dirname(dir)); // the folder holding .claude/
-  if (kind === 'plugin-hooks') return up(posix.dirname(dir)); // the plugin folder holding hooks/
-  return up(dir);
+  if (kind === 'mcp') return up(dir);
+  // The folder holding .claude/ (or .cursor/, .vscode/, .gemini/, .codex/), or the plugin holding hooks/.
+  return up(posix.dirname(dir));
 };
 
 export function makeConfigFile(path: string, absPath: string, kind: ConfigKind, raw: string): ConfigFile {
@@ -62,6 +78,9 @@ export function makeConfigFile(path: string, absPath: string, kind: ConfigKind, 
     while (line + 1 < offsets.length && offsets[line + 1]! <= offset) line++;
     return { line: line + 1, column: offset - offsets[line]! + 1 };
   };
+
+  const base = { path, absPath, kind, text, lines, shared: !/settings\.local\.json$/.test(path), baseDir: baseDirOf(path, kind) };
+  if (kind === 'codex-config') return { ...base, ...parseTomlConfig(text, lines) };
 
   const lenient = stripJsonc(text);
   let data: unknown;
@@ -97,18 +116,64 @@ export function makeConfigFile(path: string, absPath: string, kind: ConfigKind, 
     return position(offset);
   };
 
-  return {
-    path,
-    absPath,
-    kind,
-    text,
-    lines,
-    data,
-    error,
-    shared: !/settings\.local\.json$/.test(path),
-    baseDir: baseDirOf(path, kind),
-    locate,
+  return { ...base, data, error, locate };
+}
+
+/** A TOML key path as written in a header or before `=`: `mcp_servers."my server".env`. */
+function tomlKeys(raw: string): string[] {
+  const keys: string[] = [];
+  const re = /\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([A-Za-z0-9_-]+))\s*(?:\.|$)/y;
+  let m: RegExpExecArray | null;
+  while (re.lastIndex < raw.length && (m = re.exec(raw))) keys.push(m[1] ?? m[2] ?? m[3]!);
+  return keys;
+}
+
+function parseTomlConfig(text: string, lines: string[]): Pick<ConfigFile, 'data' | 'error' | 'locate'> {
+  let data: unknown;
+  let error: ConfigFile['error'];
+  try {
+    data = parseToml(text);
+  } catch (e) {
+    const t = e instanceof TomlError ? e : undefined;
+    error = { message: ((e as Error).message.split('\n')[0] ?? '').replace(/^Invalid TOML document:\s*/, ''), line: t?.line ?? 1, column: t?.column ?? 1 };
+  }
+  // Where each table and key starts, by its full key path. TOML has no comments inside strings
+  // that matter here; multi-line strings are skipped so their lines are not read as keys.
+  const starts: { keys: string[]; line: number; column: number }[] = [];
+  let table: string[] = [];
+  let inMultiline: string | null = null;
+  lines.forEach((l, i) => {
+    if (inMultiline) {
+      if (l.includes(inMultiline)) inMultiline = null;
+      return;
+    }
+    const header = /^(\s*)\[\[?([^\]]+)\]\]?\s*(?:#.*)?$/.exec(l);
+    if (header) {
+      table = tomlKeys(header[2]!);
+      starts.push({ keys: table, line: i + 1, column: header[1]!.length + 1 });
+      return;
+    }
+    const kv = /^(\s*)((?:"[^"]*"|'[^']*'|[A-Za-z0-9_.-]+|\s)+?)\s*=\s*(.*)$/.exec(l);
+    if (!kv) return;
+    starts.push({ keys: [...table, ...tomlKeys(kv[2]!)], line: i + 1, column: kv[1]!.length + 1 });
+    const ml = /^("""|''')/.exec(kv[3]!);
+    if (ml && !kv[3]!.slice(3).includes(ml[1]!)) inMultiline = ml[1]!;
+  });
+  const locate = (keys: readonly (string | number)[]) => {
+    let best = { line: 1, column: 1 };
+    let bestLen = 0;
+    for (const s of starts) {
+      let n = 0;
+      while (n < s.keys.length && n < keys.length && s.keys[n] === String(keys[n])) n++;
+      // Only a start whose whole path is a prefix of the one asked for.
+      if (n === s.keys.length && n > bestLen) {
+        best = { line: s.line, column: s.column };
+        bestLen = n;
+      }
+    }
+    return best;
   };
+  return { data, error, locate };
 }
 
 /** A plain JSON object, as opposed to an array, a string or null. */

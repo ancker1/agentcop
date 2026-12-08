@@ -1,6 +1,9 @@
 - id: agentcop
   name: agentcop
-  description: Lint AI agent instructions (CLAUDE.md, AGENTS.md, skills, subagents, Cursor rules).
+  description: Lint AI agent instructions (CLAUDE.md, AGENTS.md, skills, subagents, Cursor and Copilot rules) and agent config (Claude Code settings, MCP config).
   entry: agentcop
   language: node
-  files: '(^|/)(CLAUDE(\.local)?\.md|AGENTS\.md|GEMINI\.md|SKILL\.md|\.cursorrules|\.windsurfrules|copilot-instructions\.md)$|(^|/)\.claude/.+\.md$|(^|/)\.cursor/rules/.+\.mdc?$|\.instructions\.md$'
+  # Only the staged agent files are linted, so problems elsewhere in the repo don't block a commit.
+  files: (^|/)(CLAUDE(\.local)?\.md|AGENTS(\.override)?\.md|GEMINI\.md|SKILL\.md|\.cursorrules|\.windsurfrules|\.mcp\.json)$|(^|/)\.claude/(agents|commands|rules)/.+\.md$|(^|/)\.claude/settings(\.local)?\.json$|(^|/)\.cursor/(rules/.+\.mdc?|mcp\.json)$|(^|/)\.github/(copilot-instructions\.md|instructions/.+\.instructions\.md)$|(^|/)\.vscode/mcp\.json$|(^|/)\.gemini/settings\.json$|(^|/)\.codex/config\.toml$
+  require_serial: true
+  minimum_pre_commit_version: '3.2.0'

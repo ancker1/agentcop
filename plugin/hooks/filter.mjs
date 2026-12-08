@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // A superset of the files agentcop lints.
-const CANDIDATE = /(?:\.mdc?|(?:^|[\\/])\.(?:cursorrules|windsurfrules|mcp\.json)|(?:^|[\\/])(?:settings(?:\.local)?|hooks|plugin|marketplace)\.json)$/i;
+const CANDIDATE = /(?:\.mdc?|(?:^|[\\/])\.(?:cursorrules|windsurfrules|mcp\.json)|(?:^|[\\/])(?:settings(?:\.local)?|hooks|plugin|marketplace|mcp)\.json|(?:^|[\\/])\.codex[\\/]config\.toml)$/i;
 
 let input = '';
 try {

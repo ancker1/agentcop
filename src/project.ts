@@ -13,9 +13,14 @@ export const SKIP_DIRS = new Set([
 const FIXTURE_DIRS = new Set(['fixtures', '__fixtures__', 'testdata', 'test-data', '__snapshots__']);
 // .agents/skills is the shared, tool-neutral skills folder; .claude/skills is often a symlink to it.
 const HIDDEN_ALLOWED = new Set(['.claude', '.cursor', '.github', '.claude-plugin', '.agents']);
+/**
+ * Folders read for one config file only. Repos often keep a copy of every skill in each tool's
+ * folder, and linting all the copies reports each problem several times.
+ */
+const CONFIG_ONLY: Record<string, string> = { '.vscode': 'mcp.json', '.gemini': 'settings.json', '.codex': 'config.toml' };
 const INSTRUCTION_NAMES = new Set(['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'AGENTS.override.md', 'GEMINI.md', '.cursorrules', '.windsurfrules']);
 
-const toPosix = (p: string) => p.split(sep).join('/');
+export const toPosix = (p: string) => p.split(sep).join('/');
 
 function isPluginDir(root: string, dir: string): boolean {
   return existsSync(join(root, dir, '.claude-plugin', 'plugin.json'));
@@ -72,6 +77,11 @@ function walk(root: string, dir: string, ignore: PathTest[], out: string[], dept
     if (ignore.some((m) => m(rel))) continue;
     if (e.isDirectory()) {
       if (SKIP_DIRS.has(e.name) || FIXTURE_DIRS.has(e.name)) continue;
+      const only = CONFIG_ONLY[e.name];
+      if (only) {
+        if (existsSync(join(root, rel, only)) && !ignore.some((m) => m(`${rel}/${only}`))) out.push(`${rel}/${only}`);
+        continue;
+      }
       if (e.name.startsWith('.') && !HIDDEN_ALLOWED.has(e.name)) continue;
       // Claude Code keeps whole repo checkouts in .claude/worktrees/.
       if (e.name === 'worktrees' && dir.endsWith('.claude')) continue;

@@ -34,7 +34,7 @@ export const secret: Rule = {
     id: 'secret',
     category: 'safety',
     severity: 'error',
-    description: 'API keys, tokens and private keys must not be in agent files or shared Claude Code config.',
+    description: 'API keys, tokens and private keys must not be in agent files or shared agent config.',
     rationale:
       'Agent files are committed to git and sent to a model provider on every request. A key pasted into CLAUDE.md "so the agent can call the API" ends up in git history and in transcripts. Put it in an environment variable and tell the agent the variable\'s name.',
     example: 'Use this key for the staging API: sk-ant-api03-…',
@@ -48,7 +48,7 @@ export const secret: Rule = {
     // settings.local.json is personal and usually not committed.
     if (!config.shared) return;
     for (const s of findSecrets(config.lines)) {
-      report({ ...s, message: `Possible ${s.name} (${s.masked}). This file is committed and shared; reference an environment variable instead (Claude Code expands variables in these files) and rotate this key.` });
+      report({ ...s, message: `Possible ${s.name} (${s.masked}). This file is committed and shared; reference an environment variable instead and rotate this key.` });
     }
   },
 };

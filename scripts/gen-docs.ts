@@ -2,6 +2,7 @@
 // Run with: npm run docs
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { CONFIG_KINDS } from '../src/configfile.ts';
 import { officialRules, rules } from '../src/rules/index.ts';
 import type { Category, ConfigKind, FileKind, Rule } from '../src/types.ts';
 
@@ -13,11 +14,7 @@ const KIND: Record<FileKind, string> = {
   rule: 'Claude Code rules',
   'cursor-rule': 'Cursor rules',
 };
-const CONFIG_KIND: Record<ConfigKind, string> = {
-  settings: '`.claude/settings.json`',
-  mcp: '`.mcp.json`',
-  'plugin-hooks': 'plugin `hooks/hooks.json`',
-};
+const CONFIG_KIND = Object.fromEntries(Object.entries(CONFIG_KINDS).map(([k, v]) => [k, v.label])) as Record<ConfigKind, string>;
 /** Where a rule applies, for the docs. */
 function appliesTo(r: Rule): string {
   if (r.check) return 'the whole project';

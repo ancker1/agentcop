@@ -6,7 +6,7 @@
     {
       "name": "agentcop",
       "source": "./plugin",
-      "description": "Lints CLAUDE.md, AGENTS.md, skills, subagents and rules as Claude edits them, and hands the problems back so Claude fixes them."
+      "description": "Lints CLAUDE.md, AGENTS.md, skills, subagents, rules and MCP config as Claude edits them, and hands the problems back so Claude fixes them."
     }
   ]
 }

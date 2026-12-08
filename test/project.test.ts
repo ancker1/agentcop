@@ -40,3 +40,12 @@ describe('classify', () => {
     ['docs/agents/x.md', null],
   ])('%s -> %s', (p, kind) => expect(classify(p)).toBe(kind));
 });
+
+describe('tool folders read for their config only', () => {
+  it('reads .vscode/mcp.json, .gemini/settings.json and .codex/config.toml, but not skill copies in those folders (lobe-chat)', () => {
+    const skill = '---\nname: x\ndescription: Use when testing x.\n---\nBody.\n';
+    const r = lint(repo({ '.agents/skills/x/SKILL.md': skill, '.codex/skills/x/SKILL.md': skill, '.gemini/skills/x/SKILL.md': skill, '.codex/config.toml': 'model = "o3"\n', '.gemini/settings.json': '{}', '.vscode/mcp.json': '{"servers":{}}', '.vscode/notes.md': '# x\n' }));
+    expect(r.files.map((f) => f.path)).toEqual(['.agents/skills/x/SKILL.md']);
+    expect(r.configs.map((c) => c.path).sort()).toEqual(['.codex/config.toml', '.gemini/settings.json', '.vscode/mcp.json']);
+  });
+});

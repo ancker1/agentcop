@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **MCP config of other tools.** `mcp-server` and `config-syntax` now check `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json` and `.codex/config.toml` as well as `.mcp.json`: servers that cannot start, servers under another tool's key (`mcpServers` in VS Code, which reads `servers`), Codex servers with both `command` and `url`, scripts that don't exist (including `${workspaceFolder}/...` paths), and variables the tool doesn't expand (`${env:TOKEN}` or `${input:id}` in `.mcp.json`, a VS Code `${input:id}` with no matching input). `secret` covers these files too. Codex's config is read with `smol-toml`, a new dependency with no dependencies of its own.
+- New rule `agents-md-ignored`: an `AGENTS.md` that Claude Code never reads, because a `CLAUDE.md` beside or above it takes its place and does not import it. That includes per-package `AGENTS.md` files under a root `CLAUDE.md` that is just `@AGENTS.md`, a common monorepo layout. The message counts the lines Claude misses; a `CLAUDE.md` that only links to `AGENTS.md` is info.
+- New rule `skill-missing-file`: `${CLAUDE_SKILL_DIR}` and `${CLAUDE_PLUGIN_ROOT}` paths that are not in the skill or plugin, skill variables Claude Code doesn't substitute (`${CLAUDE_SKILL_ROOT}`), and scripts a plugin or marketplace skill runs from the repo instead of shipping.
+- New rule `skill-unreferenced-file` (info): Markdown files in a skill's folder that neither SKILL.md nor its other files mention, so Claude never reads them.
+- **pre-commit**: the hook also runs on Claude Code settings and MCP config, and no longer passes reference files inside `.claude/skills/` to agentcop, which linted them as instructions. The README shows the full `.pre-commit-config.yaml` entry.
+- **GitHub Action**: writes the score and the top findings, linked to their lines, to the job summary (`summary: false` turns it off).
+
 ## 0.1.3
 
 - **Claude Code settings, hooks and MCP servers.** agentcop now reads `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json` and plugin `hooks/hooks.json`, with four new rules: `config-syntax` (invalid JSON, which makes Claude Code skip the file), `hook-config` (event names in the wrong case, hooks in the old flat format, matchers that match no tool or are not valid regular expressions, hook scripts that don't exist), `permission-rule` (tool names that never match, which turns a deny rule into one that protects nothing; `Bash` or `bypassPermissions` in shared settings) and `mcp-server` (servers with no command or URL, servers outside `mcpServers`, the deprecated SSE transport, server scripts that don't exist). `secret` also checks shared settings and `.mcp.json`. On the 40 config files in the 48-repo corpus they report nothing; with the hook scripts removed they find every missing one.

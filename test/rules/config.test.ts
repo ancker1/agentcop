@@ -155,3 +155,79 @@ describe('secret (config files)', () => {
     expect(check('secret', files)).toEqual([]);
   });
 });
+
+describe('MCP config of other tools', () => {
+  it('finds Cursor, VS Code, Gemini CLI and Codex config', () => {
+    const r = lint(
+      repo({
+        '.cursor/mcp.json': '{"mcpServers":{}}\n',
+        '.vscode/mcp.json': '{"servers":{}}\n',
+        '.gemini/settings.json': '{}\n',
+        '.codex/config.toml': 'model = "o3"\n',
+        '.vscode/settings.json': '{}\n',
+        'package.json': '{}\n',
+      }),
+    );
+    expect(r.configs.map((c) => `${c.kind} ${c.path}`)).toEqual([
+      'codex-config .codex/config.toml',
+      'cursor-mcp .cursor/mcp.json',
+      'gemini-settings .gemini/settings.json',
+      'vscode-mcp .vscode/mcp.json',
+    ]);
+  });
+  it('reports TOML that does not parse, naming Codex', () => {
+    expect(msgs('config-syntax', { '.codex/config.toml': '[mcp_servers.db]\ncommand = "x"\nargs = [\n' })).toEqual([expect.stringMatching(/^error \.codex\/config\.toml:\d+ .*not valid TOML.*Codex ignores/)]);
+  });
+  it('names the tool that ignores a JSON file that does not parse', () => {
+    expect(msgs('config-syntax', { '.cursor/mcp.json': '{ "mcpServers": { } ' })).toEqual([expect.stringMatching(/not valid JSON.*Cursor ignores/)]);
+  });
+  it('reports servers under the key the other tool uses', () => {
+    expect(msgs('mcp-server', { '.vscode/mcp.json': json({ mcpServers: { pw: { command: 'npx' } } }) })).toEqual([expect.stringMatching(/^error \.vscode\/mcp\.json:2 .*VS Code reads servers from `servers`/)]);
+    expect(msgs('mcp-server', { '.cursor/mcp.json': json({ servers: { pw: { command: 'npx' } } }) })).toEqual([expect.stringMatching(/^error \.cursor\/mcp\.json:2 .*Cursor reads servers only from `mcpServers`/)]);
+  });
+  it('names the tool when a server cannot start', () => {
+    expect(msgs('mcp-server', { '.cursor/mcp.json': json({ mcpServers: { db: { args: ['x'] } } }) })).toEqual([expect.stringMatching(/`db` has no `command`, so Cursor cannot start it/)]);
+  });
+  it('reports a VS Code ${input:...} variable with no matching input', () => {
+    const cfg = { servers: { gh: { type: 'http', url: 'https://api.example.com/mcp', headers: { Authorization: 'Bearer ${input:gh-token}' } } }, inputs: [{ type: 'promptString', id: 'other', password: true }] };
+    expect(msgs('mcp-server', { '.vscode/mcp.json': json(cfg) })).toEqual([expect.stringMatching(/^error .*`\$\{input:gh-token\}`.*no input with id `gh-token`/)]);
+    cfg.inputs[0]!.id = 'gh-token';
+    expect(check('mcp-server', { '.vscode/mcp.json': json(cfg) })).toEqual([]);
+  });
+  it('reports variable syntax that the tool does not expand', () => {
+    const servers = { gh: { command: 'npx', args: ['-y', 'x'], env: { GITHUB_TOKEN: '${env:GITHUB_TOKEN}', OTHER: '${input:token}' } } };
+    expect(msgs('mcp-server', { '.mcp.json': json({ mcpServers: servers }) })).toEqual([
+      expect.stringMatching(/^warn .*Claude Code expands `\$\{GITHUB_TOKEN\}`, not `\$\{env:GITHUB_TOKEN\}`/),
+      expect.stringMatching(/^warn .*`\$\{input:token\}` is VS Code syntax/),
+    ]);
+    expect(check('mcp-server', { '.cursor/mcp.json': json({ mcpServers: { gh: { command: 'npx', env: { T: '${env:GITHUB_TOKEN}' }, args: ['${workspaceFolder}/x.txt'] } } }) })).toEqual([]);
+  });
+  it('resolves ${workspaceFolder} script paths against the project', () => {
+    const cfg = { mcpServers: { a: { command: 'node', args: ['${workspaceFolder}/tools/server.js'] }, b: { command: 'node', args: ['${workspaceFolder}/tools/ok.js'] } } };
+    expect(msgs('mcp-server', { '.cursor/mcp.json': json(cfg), 'tools/ok.js': '' })).toEqual([expect.stringMatching(/^warn .*`\$\{workspaceFolder\}\/tools\/server\.js` does not exist/)]);
+  });
+  it('accepts Gemini CLI servers with httpUrl, and settings without servers', () => {
+    expect(check('mcp-server', { '.gemini/settings.json': json({ theme: 'x', mcpServers: { a: { httpUrl: 'https://x.example/mcp' }, b: { url: 'https://x.example/sse' }, c: { command: 'npx', trust: false } } }) })).toEqual([]);
+    expect(check('mcp-server', { '.gemini/settings.json': json({ context: { fileName: 'AGENTS.md' } }) })).toEqual([]);
+    expect(msgs('mcp-server', { '.gemini/settings.json': json({ mcpServers: { a: { timeout: 5 } } }) })).toEqual([expect.stringMatching(/`a` has no `command`, `url` or `httpUrl`, so Gemini CLI cannot start it/)]);
+  });
+  it('checks Codex servers in config.toml, at the line of the table', () => {
+    const toml = 'model = "o3"\n\n[mcp_servers.both]\ncommand = "npx"\nurl = "https://x.example/mcp"\n\n[mcp_servers.none]\nenabled = true\n\n[mcp_servers.local]\ncommand = "python"\nargs = ["tools/mcp.py"]\n';
+    expect(msgs('mcp-server', { '.codex/config.toml': toml })).toEqual([
+      expect.stringMatching(/^error \.codex\/config\.toml:3 .*`both` has both `command` and `url`.*Codex/),
+      expect.stringMatching(/^error \.codex\/config\.toml:7 .*`none` has no `command` or `url`, so Codex cannot start it/),
+      expect.stringMatching(/^warn \.codex\/config\.toml:10 .*`tools\/mcp\.py` does not exist/),
+    ]);
+  });
+  it('accepts real config from payload (Cursor, VS Code, Codex)', () => {
+    const toml = '[mcp_servers.playwright]\ncommand = "pnpm"\nargs = [\n  "dlx",\n  "@playwright/mcp@latest",\n  "--headless",\n]\n\n[mcp_servers.payload]\nurl = "http://localhost:3000/api/mcp?overrideAccess=true"\n';
+    const servers = { playwright: { command: 'pnpm', env: {}, args: ['dlx', '@playwright/mcp@latest'] }, payload: { type: 'http', url: 'http://localhost:3000/api/mcp' } };
+    const files = { '.codex/config.toml': toml, '.cursor/mcp.json': json({ mcpServers: servers }), '.vscode/mcp.json': json({ servers }) };
+    expect(check('mcp-server', files)).toEqual([]);
+    expect(check('config-syntax', files)).toEqual([]);
+  });
+  it('reports secrets in other tools\' MCP config', () => {
+    const token = 'ghp_' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8';
+    expect(check('secret', { '.cursor/mcp.json': json({ mcpServers: { gh: { command: 'x', env: { GITHUB_TOKEN: token } } } }), '.codex/config.toml': `[mcp_servers.gh]\ncommand = "x"\nenv = { GITHUB_TOKEN = "${token}" }\n` }).map((f) => f.file)).toEqual(['.codex/config.toml', '.cursor/mcp.json']);
+  });
+});

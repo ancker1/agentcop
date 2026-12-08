@@ -18,6 +18,9 @@ const PATTERNS = [
   '**/.claude/settings{,.local}.json',
   '**/.mcp.json',
   '**/hooks/hooks.json',
+  '**/{.cursor,.vscode}/mcp.json',
+  '**/.gemini/settings.json',
+  '**/.codex/config.toml',
   '**/{agents,commands}/*.md',
 ];
 

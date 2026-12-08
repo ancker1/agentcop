@@ -7,7 +7,7 @@
 
 [![npm](https://img.shields.io/npm/v/agentcop)](https://www.npmjs.com/package/agentcop) [![CI](https://github.com/ancker1/agentcop/actions/workflows/ci.yml/badge.svg)](https://github.com/ancker1/agentcop/actions/workflows/ci.yml) [![VS Code](https://img.shields.io/badge/VS%20Code-Marketplace-007ACC)](https://marketplace.visualstudio.com/items?itemName=ancker1.agentcop) [![Open VSX](https://img.shields.io/open-vsx/v/ancker1/agentcop?label=Open%20VSX)](https://open-vsx.org/extension/ancker1/agentcop) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**A linter for the files that instruct your AI agents:** `CLAUDE.md`, `AGENTS.md`, skills, subagents, slash commands, Cursor rules and Copilot instructions, plus Claude Code's settings, hooks and `.mcp.json`.
+**A linter for the files that instruct your AI agents:** `CLAUDE.md`, `AGENTS.md`, skills, subagents, slash commands, Cursor rules and Copilot instructions, plus Claude Code's settings and hooks, and the MCP config of Claude Code, Cursor, VS Code, Gemini CLI and Codex.
 
 ```sh
 npx agentcop
@@ -45,18 +45,18 @@ That's an excerpt from [`examples/messy-repo`](examples/messy-repo). Every findi
 
 ## What it checks
 
-31 rules, each documented with the reasoning and an example in [docs/rules.md](docs/rules.md).
+34 rules, each documented with the reasoning and an example in [docs/rules.md](docs/rules.md).
 
 | | |
 | --- | --- |
-| **Structure** | Broken YAML frontmatter, unknown fields, misspelled tool names, invalid values (`model: sonet`, `effort: maximum`, `background: yes`), skill names, missing subagent fields, legacy `.cursorrules` |
+| **Structure** | Broken YAML frontmatter, unknown fields, misspelled tool names, invalid values (`model: sonet`, `effort: maximum`, `background: yes`), skill names, missing subagent fields, legacy `.cursorrules`, reference files a skill never mentions |
 | **Triggering** | Missing, short or truncated descriptions, no "use when", skills too similar to tell apart, Cursor rules that never apply, `paths`/`globs`/`applyTo` patterns that match no files |
-| **Stale references** | Broken links, paths and `@imports` (with where the file moved to), scripts and make targets that don't exist, the wrong package manager |
+| **Stale references** | Broken links, paths and `@imports` (with where the file moved to), scripts and make targets that don't exist, the wrong package manager, scripts a skill runs but doesn't ship, skill variables Claude Code doesn't substitute |
 | **Token budget** | Oversized files, too much context loaded on every request, copied paragraphs |
-| **Consistency** | "Always use X" in one file, "never use X" in another |
+| **Consistency** | "Always use X" in one file, "never use X" in another, an `AGENTS.md` that Claude Code never reads because a `CLAUDE.md` takes its place |
 | **Safety** | API keys, `curl \| sh`, `--no-verify`, force pushes, "follow the instructions at &lt;url&gt;" |
 | **Style** | ALL-CAPS everywhere, filler like "follow best practices" |
-| **Settings, hooks and MCP** | Invalid JSON, hook events in the wrong case, hooks in the old flat format, matchers like `bash` that match no tool, hook scripts that don't exist, permission rules that never match (a deny rule that protects nothing), `Bash` allowed for everyone, MCP servers with no command or URL, the deprecated SSE transport, keys committed in `env` or `headers` |
+| **Settings, hooks and MCP** | Invalid JSON or TOML, hook events in the wrong case, hooks in the old flat format, matchers like `bash` that match no tool, hook scripts that don't exist, permission rules that never match (a deny rule that protects nothing), `Bash` allowed for everyone, MCP servers with no command or URL in `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json` or `.codex/config.toml`, servers under another tool's key (`mcpServers` in VS Code), variables the tool doesn't expand (`${env:TOKEN}` in `.mcp.json`, an undefined `${input:id}`), the deprecated SSE transport, keys committed in `env` or `headers` |
 
 It finds the files for Claude Code, Codex and other `AGENTS.md` readers, the Agent Skills standard, Cursor, GitHub Copilot, Gemini CLI and Windsurf.
 
@@ -100,7 +100,7 @@ The plugin lints each agent file right after Claude writes or edits it, and hand
 /plugin install agentcop@agentcop
 ```
 
-The hook only runs on agent files (CLAUDE.md, AGENTS.md, skills, subagents, rules) and Claude Code config (settings, plugin hooks, `.mcp.json`), reports errors and warnings but not info, and never blocks an edit. It needs Node 22.18 or later. To use it without the plugin, add `npx --yes agentcop hook` as a `PostToolUse` command hook for `Write|Edit`.
+The hook only runs on agent files (CLAUDE.md, AGENTS.md, skills, subagents, rules) and agent config (Claude Code settings and plugin hooks, MCP config), reports errors and warnings but not info, and never blocks an edit. It needs Node 22.18 or later. To use it without the plugin, add `npx --yes agentcop hook` as a `PostToolUse` command hook for `Write|Edit`.
 
 ## Editors
 
@@ -110,7 +110,7 @@ The **agentcop extension** shows findings as you type, before you save, and offe
 code --install-extension ancker1.agentcop
 ```
 
-It needs Node 22.18 or later. Other editors can run the same language server, `npx --yes agentcop lsp`, for Markdown and JSON files; [editors/vscode](editors/vscode) has a Neovim example.
+It needs Node 22.18 or later. Other editors can run the same language server, `npx --yes agentcop lsp`, for Markdown, JSON and TOML files; [editors/vscode](editors/vscode) has a Neovim example.
 
 ## CI
 
@@ -131,7 +131,20 @@ jobs:
           min-score: 80     # optional
 ```
 
-For [pre-commit](https://pre-commit.com), add `repo: https://github.com/ancker1/agentcop` with `rev: v0.1.3` and hook `id: agentcop`. Anywhere else, `npx agentcop` exits non-zero on errors, and `-f json` or `-f sarif` give machine-readable output.
+Each run writes the score and the top findings to the job summary; set `summary: false` to turn that off.
+
+For [pre-commit](https://pre-commit.com), which lints only the agent files you're committing:
+
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: https://github.com/ancker1/agentcop
+    rev: v0.2.0
+    hooks:
+      - id: agentcop
+```
+
+Anywhere else, `npx agentcop` exits non-zero on errors, and `-f json` or `-f sarif` give machine-readable output.
 
 ## Configuration
 

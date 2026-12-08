@@ -1,9 +1,9 @@
-// Rules for Claude Code's JSON configuration: settings (permissions, hooks), plugin hooks and MCP servers.
+// Rules for agent configuration: Claude Code settings (permissions, hooks) and plugin hooks, and the MCP servers of every tool.
 import { posix } from 'node:path';
-import { isObject } from '../configfile.ts';
+import { CONFIG_KINDS, isObject } from '../configfile.ts';
 import { BUILTIN_TOOLS, HOOK_EVENTS, HOOK_TYPES, KNOWN_TOOLS, MCP_TYPES, PERMISSION_MODES, TOOL_EVENTS } from '../data/vendors.ts';
 import { closest } from '../text.ts';
-import type { ConfigContext, ConfigFile, Project, Rule } from '../types.ts';
+import type { ConfigContext, ConfigFile, ConfigKind, Project, Rule } from '../types.ts';
 import { GENERATED } from './references.ts';
 
 type Report = ConfigContext['report'];
@@ -17,9 +17,9 @@ export const configSyntax: Rule = {
     id: 'config-syntax',
     category: 'config',
     severity: 'error',
-    description: 'Settings, `.mcp.json` and plugin hook files must be valid JSON.',
+    description: 'Settings, MCP and plugin hook files must be valid JSON (or TOML, for Codex).',
     rationale:
-      'Claude Code reads these files as JSON. A missing comma or an extra bracket makes it skip the whole file, so every permission, hook and MCP server in it silently stops applying.',
+      'Claude Code, Cursor, VS Code and Gemini CLI read these files as JSON, and Codex reads `.codex/config.toml` as TOML. A missing comma or an extra bracket makes the tool skip the whole file, so every permission, hook and MCP server in it silently stops applying.',
     example: '{ "permissions": { "allow": ["Read"] } "model": "opus" }',
   },
   checkConfig({ config, report }) {
@@ -27,7 +27,7 @@ export const configSyntax: Rule = {
     report({
       line: config.error.line,
       column: config.error.column,
-      message: `This file is not valid JSON (${config.error.message}). Claude Code ignores the whole file until it parses.`,
+      message: `This file is not valid ${config.kind === 'codex-config' ? 'TOML' : 'JSON'} (${config.error.message}). ${CONFIG_KINDS[config.kind].tool} ignores the whole file until it parses.`,
     });
   },
 };
@@ -229,68 +229,152 @@ export const permissionRule: Rule = {
 
 const SCRIPT_ARG = /^(?:\.{0,2}\/)?[\w@.-]+(?:\/[\w@.-]+)*\.(?:[cm]?[jt]s|py|sh|rb|php|go|jar)$/;
 
+/** How each tool's MCP config is laid out. */
+interface McpDialect {
+  /** The key that holds the servers. */
+  key: string;
+  /** Keys people put servers under by mistake, usually copied from another tool. */
+  wrongKeys: string[];
+  /** Transports accepted in `type`, or null when the tool has no `type` field. */
+  types: readonly string[] | null;
+  /** Keys that hold a remote server's address. */
+  urlKeys: string[];
+  /** Variables written in the form `${prefix:...}` that the tool does not expand. */
+  foreignVars: ('env' | 'input' | 'workspaceFolder')[];
+}
+
+const EDITOR_TYPES = ['stdio', 'http', 'sse'];
+const MCP_DIALECTS: Partial<Record<ConfigKind, McpDialect>> = {
+  mcp: { key: 'mcpServers', wrongKeys: ['servers', 'mcp_servers'], types: MCP_TYPES, urlKeys: ['url'], foreignVars: ['env', 'input', 'workspaceFolder'] },
+  'cursor-mcp': { key: 'mcpServers', wrongKeys: ['servers', 'mcp_servers'], types: EDITOR_TYPES, urlKeys: ['url'], foreignVars: ['input'] },
+  'vscode-mcp': { key: 'servers', wrongKeys: ['mcpServers', 'mcp_servers'], types: EDITOR_TYPES, urlKeys: ['url'], foreignVars: [] },
+  'gemini-settings': { key: 'mcpServers', wrongKeys: ['servers', 'mcp_servers'], types: null, urlKeys: ['url', 'httpUrl'], foreignVars: ['env', 'input', 'workspaceFolder'] },
+  'codex-config': { key: 'mcp_servers', wrongKeys: ['mcpServers', 'servers'], types: null, urlKeys: ['url'], foreignVars: [] },
+};
+
+/** Every string in a server entry, with its path, for checking variables. */
+function* strings(v: unknown, path: Path): Generator<[Path, string]> {
+  if (typeof v === 'string') yield [path, v];
+  else if (Array.isArray(v)) for (const [i, x] of v.entries()) yield* strings(x, [...path, i]);
+  else if (isObject(v)) for (const [k, x] of Object.entries(v)) yield* strings(x, [...path, k]);
+}
+
+const or = (keys: string[]) => keys.map((k, i) => `${i === 0 ? '' : i === keys.length - 1 ? (keys.length > 2 ? ', or ' : ' or ') : ', '}\`${k}\``).join('');
+const list = (keys: readonly string[]) => keys.map((k) => `\`${k}\``).join(', ');
+
+function checkVariables(config: ConfigFile, d: McpDialect, tool: string, server: unknown, path: Path, inputs: Set<string> | null, report: Report) {
+  for (const [p, s] of strings(server, path)) {
+    for (const m of s.matchAll(/\$\{(env|input|workspaceFolder)(?::([^}]*))?\}/g)) {
+      const [written, prefix, name = ''] = m as unknown as [string, 'env' | 'input' | 'workspaceFolder', string?];
+      const pos = at(config, p);
+      if (prefix === 'input' && inputs) {
+        if (!inputs.has(name)) report({ ...pos, message: `\`${written}\` refers to no input with id \`${name}\`, so VS Code cannot start the server. Add it to \`inputs\`, or fix the id.` });
+      } else if (d.foreignVars.includes(prefix)) {
+        const hint =
+          prefix === 'env' ? `${tool} expands \`\${${name}}\`, not \`${written}\`.` : prefix === 'input' ? `\`${written}\` is VS Code syntax; ${tool} leaves it as text. Use an environment variable instead.` : `\`${written}\` is Cursor and VS Code syntax; ${tool} leaves it as text. Use a path relative to the project.`;
+        report({ ...pos, severity: 'warn', message: hint });
+      }
+    }
+  }
+}
+
 export const mcpServer: Rule = {
   meta: {
     id: 'mcp-server',
     category: 'config',
     severity: 'error',
-    description: 'MCP servers need a command or a URL, a supported transport and scripts that exist.',
+    description: 'MCP servers need a command or a URL, a supported transport, variables the tool expands and scripts that exist.',
     rationale:
-      'Claude Code starts the servers in `.mcp.json` for everyone who opens the repo. A server with no `command` (stdio) or `url` (http) cannot start, servers outside `mcpServers` are not read at all, and a server script that is not in the repo fails on every start. The SSE transport is deprecated: use `"type": "http"` where the server supports it.',
-    example: '{ "mcpServers": { "db": { "args": ["server.js"] }, "old": { "type": "sse", "url": "https://example.com/sse" } } }',
-    configKinds: ['mcp'],
+      'Claude Code, Cursor, VS Code, Gemini CLI and Codex start the servers in a repo\'s MCP config for everyone who opens it. A server with no `command` (stdio) or URL cannot start. Each tool reads servers from one key (`mcpServers`, or `servers` in VS Code, or `mcp_servers` in Codex), so servers copied from another tool\'s file are not read at all. Variables are written differently in each tool (`${VAR}` in Claude Code, `${env:VAR}` and `${input:id}` in VS Code), and one the tool does not expand reaches the server as literal text. A server script that is not in the repo fails on every start. The SSE transport is deprecated: use `"type": "http"` where the server supports it.',
+    example: '{ "mcpServers": { "db": { "args": ["server.js"] }, "gh": { "command": "npx", "env": { "TOKEN": "${env:GITHUB_TOKEN}" } } } }',
+    configKinds: ['mcp', 'cursor-mcp', 'vscode-mcp', 'gemini-settings', 'codex-config'],
   },
   checkConfig({ config, project, report }) {
+    const d = MCP_DIALECTS[config.kind];
     const data = config.data;
-    if (!isObject(data)) return;
-    const servers = data['mcpServers'];
+    if (!d || !isObject(data)) return;
+    const tool = CONFIG_KINDS[config.kind].tool;
+    const servers = data[d.key];
     if (servers === undefined) {
+      const wrong = d.wrongKeys.find((k) => isObject(data[k]));
+      if (wrong) {
+        const vscode = config.kind === 'vscode-mcp' ? ` VS Code reads servers from \`servers\`; \`${wrong}\` is the format of ${wrong === 'mcp_servers' ? 'Codex' : '`.mcp.json` and Cursor'}.` : ` ${tool} reads servers only from \`${d.key}\`.`;
+        report({ ...at(config, [wrong]), message: `Servers under \`${wrong}\` are not read.${vscode} Rename the key to \`${d.key}\`.` });
+        return;
+      }
+      // Gemini CLI and Codex settings hold much more than servers.
+      if (config.kind === 'gemini-settings' || config.kind === 'codex-config') return;
       for (const [name, v] of Object.entries(data)) {
         if (isObject(v) && ('command' in v || 'url' in v)) {
-          report({ ...at(config, [name]), message: `\`${name}\` looks like an MCP server, but Claude Code reads servers only from \`mcpServers\`. Move it inside { "mcpServers": { ... } }.` });
+          report({ ...at(config, [name]), message: `\`${name}\` looks like an MCP server, but ${tool} reads servers only from \`${d.key}\`. Move it inside { "${d.key}": { ... } }.` });
         }
       }
       return;
     }
     if (!isObject(servers)) {
-      report({ ...at(config, ['mcpServers']), message: '`mcpServers` must be an object keyed by server name.' });
+      report({ ...at(config, [d.key]), message: `\`${d.key}\` must be ${config.kind === 'codex-config' ? 'a table of tables, one per server' : 'an object keyed by server name'}.` });
       return;
     }
+    const inputs =
+      config.kind === 'vscode-mcp' ? new Set((Array.isArray(data['inputs']) ? data['inputs'] : []).map((i) => (isObject(i) && typeof i['id'] === 'string' ? i['id'] : '')).filter(Boolean)) : null;
     for (const [name, s] of Object.entries(servers)) {
-      const pos = at(config, ['mcpServers', name]);
+      const path: Path = [d.key, name];
+      const pos = at(config, path);
       if (!isObject(s)) {
-        report({ ...pos, message: `Server \`${name}\` must be an object with a \`command\` or a \`url\`.` });
+        report({ ...pos, message: `Server \`${name}\` must be an object with a \`command\` or ${or(d.urlKeys)}.` });
         continue;
       }
       const type = s['type'];
-      if (type !== undefined && (typeof type !== 'string' || !MCP_TYPES.includes(type))) {
-        report({ ...at(config, ['mcpServers', name, 'type']), severity: 'warn', message: `Server \`${name}\` has transport \`${String(type)}\`; Claude Code supports ${MCP_TYPES.map((t) => `\`${t}\``).join(', ')}.` });
+      if (d.types && type !== undefined && (typeof type !== 'string' || !d.types.includes(type))) {
+        report({ ...at(config, [...path, 'type']), severity: 'warn', message: `Server \`${name}\` has transport \`${String(type)}\`; ${tool} supports ${list(d.types)}.` });
         continue;
       }
-      const transport = type ?? (typeof s['url'] === 'string' && !('command' in s) ? 'http' : 'stdio');
-      if (transport === 'stdio') {
-        if (typeof s['command'] !== 'string' || !s['command'].trim()) {
-          report({ ...pos, message: `Server \`${name}\` has no \`command\`, so Claude Code cannot start it.` });
+      const hasCommand = 'command' in s;
+      const url = d.urlKeys.find((k) => k in s);
+      let transport: string;
+      if (!d.types) {
+        if (hasCommand && url && config.kind === 'codex-config') {
+          report({ ...pos, message: `Server \`${name}\` has both \`command\` and \`url\`; Codex accepts one or the other and rejects the entry.` });
           continue;
         }
-        if (s['args'] !== undefined && !Array.isArray(s['args'])) report({ ...at(config, ['mcpServers', name, 'args']), message: `\`args\` of server \`${name}\` must be a list of strings.` });
-        if (s['env'] !== undefined && !isObject(s['env'])) report({ ...at(config, ['mcpServers', name, 'env']), message: `\`env\` of server \`${name}\` must be an object.` });
+        if (!hasCommand && !url) {
+          report({ ...pos, message: `Server \`${name}\` has no \`command\`${d.urlKeys.length > 1 ? ', ' : ' or '}${or(d.urlKeys)}, so ${tool} cannot start it.` });
+          continue;
+        }
+        transport = hasCommand ? 'stdio' : 'http';
+      } else {
+        transport = typeof type === 'string' ? type : typeof s['url'] === 'string' && !hasCommand ? 'http' : 'stdio';
+      }
+      checkVariables(config, d, tool, s, path, inputs, report);
+      if (transport === 'stdio') {
+        if (typeof s['command'] !== 'string' || !s['command'].trim()) {
+          report({ ...pos, message: `Server \`${name}\` has no \`command\`, so ${tool} cannot start it.` });
+          continue;
+        }
+        if (s['args'] !== undefined && !Array.isArray(s['args'])) report({ ...at(config, [...path, 'args']), message: `\`args\` of server \`${name}\` must be a list of strings.` });
+        if (s['env'] !== undefined && !isObject(s['env'])) report({ ...at(config, [...path, 'env']), message: `\`env\` of server \`${name}\` must be ${config.kind === 'codex-config' ? 'a table' : 'an object'}.` });
+        // A server run in another folder resolves its scripts from there.
+        const cwd = typeof s['cwd'] === 'string' ? s['cwd'].replace(/^\$\{workspaceFolder\}\/?/, '') : '';
+        if (/[$~{]/.test(cwd) || posix.isAbsolute(cwd)) continue;
+        const base = posix.join(config.baseDir || '.', cwd);
         const candidates = [s['command'], ...(Array.isArray(s['args']) ? s['args'] : [])].filter((a): a is string => typeof a === 'string');
         for (const arg of candidates) {
-          const plugin = /^\$\{CLAUDE_PLUGIN_ROOT\}\/(.+)$/.exec(arg);
-          const rel = plugin ? plugin[1]! : arg;
-          if (arg.startsWith('-') || /[$*{}]/.test(rel) || !SCRIPT_ARG.test(rel) || (!rel.includes('/') && !plugin)) continue;
+          const rooted = /^\$\{(CLAUDE_PLUGIN_ROOT|workspaceFolder)\}\/(.+)$/.exec(arg);
+          if (rooted && (rooted[1] === 'CLAUDE_PLUGIN_ROOT') !== (config.kind === 'mcp')) continue;
+          const rel = rooted ? rooted[2]! : arg;
+          if (arg.startsWith('-') || /[$*{}]/.test(rel) || !SCRIPT_ARG.test(rel) || (!rel.includes('/') && !rooted)) continue;
           if (rel.startsWith('../') || GENERATED.has(rel.replace(/^\.\//, '').split('/')[0]!)) continue;
-          if (project.exists(posix.join(config.baseDir || '.', rel))) continue;
+          if (project.exists(posix.join(rooted ? config.baseDir || '.' : base, rel))) continue;
           report({ ...pos, severity: 'warn', message: `\`${arg}\` does not exist${config.baseDir ? ` in \`${config.baseDir}\`` : ''}, so server \`${name}\` fails to start.` });
         }
       } else {
-        if (typeof s['url'] !== 'string' || !s['url'].trim()) {
-          report({ ...pos, message: `Server \`${name}\` has no \`url\`, so Claude Code cannot connect to it.` });
+        const address = url ? s[url] : undefined;
+        if (typeof address !== 'string' || !address.trim()) {
+          report({ ...pos, message: `Server \`${name}\` has no ${or(d.urlKeys)}, so ${tool} cannot connect to it.` });
           continue;
         }
         if (transport === 'sse') {
-          report({ ...at(config, ['mcpServers', name, 'type']), severity: 'warn', message: `Server \`${name}\` uses the SSE transport, which is deprecated. Use \`"type": "http"\` if the server supports it.` });
+          report({ ...at(config, [...path, 'type']), severity: 'warn', message: `Server \`${name}\` uses the SSE transport, which is deprecated. Use \`"type": "http"\` if the server supports it.` });
         }
       }
     }

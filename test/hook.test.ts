@@ -56,6 +56,14 @@ describe('plugin hook filter', () => {
     expect(r.status).toBe(2);
     expect(r.stderr).toContain('[broken-link]');
   });
+  it('passes other tools\' MCP config through to agentcop', () => {
+    const root = repo({ '.vscode/mcp.json': '{ "mcpServers": { "pw": { "command": "npx" } } }\n', '.codex/config.toml': '[mcp_servers.x]\nenabled = true\n' });
+    for (const file of ['.vscode/mcp.json', '.codex/config.toml']) {
+      const r = runFilter(payload(root, join(root, file)));
+      expect(r.status, file).toBe(2);
+      expect(r.stderr).toContain('[mcp-server]');
+    }
+  });
   it('stays silent when agentcop cannot be started', () => {
     const root = repo({ 'CLAUDE.md': '# Repo\n' });
     const r = runFilter(payload(root, join(root, 'CLAUDE.md')), 'definitely-not-a-command-xyz');

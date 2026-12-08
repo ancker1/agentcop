@@ -16,12 +16,15 @@ export type FileKind = 'instructions' | 'skill' | 'agent' | 'command' | 'rule' |
 export type Category = 'structure' | 'triggering' | 'budget' | 'stale' | 'consistency' | 'style' | 'safety' | 'config';
 
 /**
- * Claude Code configuration in JSON, checked alongside the agent files:
+ * Agent configuration, checked alongside the agent files:
  * - settings: .claude/settings.json and .claude/settings.local.json (permissions, hooks, env)
  * - mcp: .mcp.json (MCP servers), in a project or a plugin
  * - plugin-hooks: hooks/hooks.json in a Claude Code plugin
+ * - cursor-mcp, vscode-mcp: .cursor/mcp.json and .vscode/mcp.json (MCP servers)
+ * - gemini-settings: .gemini/settings.json (Gemini CLI settings, including MCP servers)
+ * - codex-config: .codex/config.toml (Codex settings, including MCP servers), the one TOML file
  */
-export type ConfigKind = 'settings' | 'mcp' | 'plugin-hooks';
+export type ConfigKind = 'settings' | 'mcp' | 'plugin-hooks' | 'cursor-mcp' | 'vscode-mcp' | 'gemini-settings' | 'codex-config';
 
 export interface ConfigFile {
   /** Path relative to the project root, with forward slashes. */
@@ -30,15 +33,15 @@ export interface ConfigFile {
   kind: ConfigKind;
   text: string;
   lines: string[];
-  /** The parsed JSON, or undefined when it does not parse. */
+  /** The parsed JSON (or TOML), or undefined when it does not parse. */
   data: unknown;
-  /** Where JSON parsing failed. */
+  /** Where parsing failed. */
   error?: { message: string; line: number; column: number };
   /** Checked in and shared with everyone who clones the repo (false for settings.local.json). */
   shared: boolean;
-  /** The folder its relative paths resolve against: the project for settings and .mcp.json, the plugin for plugin files. */
+  /** The folder its relative paths resolve against: the project (the folder holding `.claude/`, `.cursor/` and so on), or the plugin for plugin files. */
   baseDir: string;
-  /** Line and column of the key or item at a JSON path, or of the deepest part of it that exists. */
+  /** Line and column of the key or item at a path into the data, or of the deepest part of it that exists. */
   locate(path: readonly (string | number)[]): { line: number; column: number };
 }
 

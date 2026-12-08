@@ -23,6 +23,9 @@ inputs:
   sarif:
     description: Upload SARIF so findings appear in code scanning and inline on pull requests. Needs `security-events write` permission.
     default: 'true'
+  summary:
+    description: Write the score and the top findings to the job summary.
+    default: 'true'
 
 outputs:
   score:
@@ -83,7 +86,16 @@ runs:
         fi
         echo "status=$status" >> "$GITHUB_OUTPUT"
         if [ -f "$sarif" ]; then echo "sarif=$sarif" >> "$GITHUB_OUTPUT"; fi
-        if [ -f "$json" ]; then echo "score=$(node -e "process.stdout.write(String(require(process.argv[1]).score))" "$json")" >> "$GITHUB_OUTPUT"; fi
+        if [ -f "$json" ]; then echo "json=$json" >> "$GITHUB_OUTPUT"; echo "score=$(node -e "process.stdout.write(String(require(process.argv[1]).score))" "$json")" >> "$GITHUB_OUTPUT"; fi
+
+    - if: inputs.summary == 'true' && always() && steps.lint.outputs.json != ''
+      shell: bash
+      continue-on-error: true
+      env:
+        AC_PATH: ${{ inputs.path }}
+        AC_JSON: ${{ steps.lint.outputs.json }}
+        AC_ACTION_PATH: ${{ github.action_path }}
+      run: node "$AC_ACTION_PATH/scripts/action-summary.ts" "$AC_JSON" "$AC_PATH"
 
     - if: inputs.sarif == 'true' && always() && steps.lint.outputs.sarif != ''
       uses: github/codeql-action/upload-sarif@v4

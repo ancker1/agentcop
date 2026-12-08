@@ -2,7 +2,8 @@ import type { Rule } from '../types.ts';
 import { alwaysLoadedBudget, duplicateContent, fileTokenBudget } from './budget.ts';
 import { officialRules } from './official.ts';
 import { configSyntax, hookConfig, mcpServer, permissionRule } from './config.ts';
-import { conflictingDirectives } from './consistency.ts';
+import { agentsMdIgnored, conflictingDirectives } from './consistency.ts';
+import { skillMissingFile, skillUnreferencedFile } from './packaging.ts';
 import { scopeMatchesNothing } from './scope.ts';
 import { dangerousInstruction, secret } from './safety.ts';
 import { packageManagerMismatch, unknownScript } from './commands.ts';
@@ -20,6 +21,7 @@ export const rules: Rule[] = [
   invalidFieldValue,
   skillName,
   emptyFile,
+  skillUnreferencedFile,
   legacyCursorrules,
   unknownDisableRule,
   skillDescription,
@@ -32,10 +34,12 @@ export const rules: Rule[] = [
   duplicateContent,
   brokenLink,
   brokenPathReference,
+  skillMissingFile,
   brokenImport,
   unknownScript,
   packageManagerMismatch,
   conflictingDirectives,
+  agentsMdIgnored,
   emphasisOveruse,
   vagueInstruction,
   secret,

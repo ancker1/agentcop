@@ -26,7 +26,7 @@ The extension is a thin client for `agentcop lsp`, a language server that any LS
 ```lua
 vim.lsp.config('agentcop', {
   cmd = { 'npx', '--yes', 'agentcop', 'lsp' },
-  filetypes = { 'markdown', 'json' },
+  filetypes = { 'markdown', 'json', 'jsonc', 'toml' },
   root_markers = { '.git' },
 })
 vim.lsp.enable('agentcop')
