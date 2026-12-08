@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1
+
+- `duplicate-content` no longer offers `--fix` for repeats within a file. Deleting a copy could remove a step from an alternative path, as in Anthropic's `doc-coauthoring` skill.
+- `duplicate-content` skips a step repeated under separate "If …:" paths, and reports a repeat in another section as info instead of a warning.
+- `broken-path-reference` skips paths the text says are optional ("when it is on disk", "if present") or deleted ("(deleted)", "never re-add").
+
 ## 0.1.0
 
 First release.

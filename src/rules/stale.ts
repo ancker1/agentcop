@@ -62,6 +62,9 @@ export const brokenLink: Rule = {
 
 const PATH_RE = /^(?:\.{1,2}\/)?(?:[\w@.-]+\/)+(?:[\w@-][\w@.-]*\.[A-Za-z0-9]{1,10})?$/;
 const EXAMPLE_RE = /\be\.g\.|\bexamples?\b|\bfor instance\b|\bsuch as\b/i;
+// "Run `x.mjs` when it is on disk, else …" and "`dependabot.yml` (deleted)" name a path that may be missing on purpose.
+const OPTIONAL_RE =
+  /\b(?:if|when|where)\s+(?:it\s+|one\s+|they\s+)?(?:is\s+|are\s+)?(?:on\s+disk|present|available|exists?|installed)\b|\((?:deleted|removed)\)|\b(?:was|were|been|is|are)\s+(?:now\s+)?(?:deleted|removed|gone)\b|\bno\s+longer\s+(?:exists?|there|present)\b|\bre-?add\b/i;
 const PLACEHOLDER_RE = /(^|\/)(path\/to|example|examples?-|foo|bar|baz|your|my[-_]|some[-_]|xxx)|YYYY|<[^>]+>/i;
 const GENERATED = new Set(['dist', 'build', 'out', 'coverage', 'node_modules', '.next', 'target', 'tmp', '.cache']);
 
@@ -97,7 +100,7 @@ export const brokenPathReference: Rule = {
     severity: 'warn',
     description: 'File paths written in `code` should exist.',
     rationale:
-      'Instructions like "put handlers in `src/api/handlers/`" go stale after a refactor, and the agent then recreates the old layout. Paths are checked relative to the file\'s folder and each folder above it, so monorepo paths written from the workspace root work. Placeholders (`path/to/…`), gitignored and generated folders are skipped. Only spans that contain a slash and end in a file extension or `/` count as paths.',
+      'Instructions like "put handlers in `src/api/handlers/`" go stale after a refactor, and the agent then recreates the old layout. Paths are checked relative to the file\'s folder and each folder above it, so monorepo paths written from the workspace root work. Placeholders (`path/to/…`), gitignored and generated folders are skipped, and so are lines that say the path is optional ("if present", "when it is on disk") or was deleted. Only spans that contain a slash and end in a file extension or `/` count as paths.',
     example: 'API handlers live in `src/handlers/` and use `src/lib/db.ts`.',
   },
   check({ project, report }) {
@@ -107,6 +110,7 @@ export const brokenPathReference: Rule = {
       for (const { line, text } of proseLines(f)) {
         // "Example: `scripts/rotate_pdf.py`" illustrates a file, it doesn't point at one.
         if (EXAMPLE_RE.test(text)) continue;
+        if (OPTIONAL_RE.test(text)) continue;
         for (const span of inlineCodeSpans(text)) {
           const p = span.content;
           if (!PATH_RE.test(p) || PLACEHOLDER_RE.test(p)) continue;

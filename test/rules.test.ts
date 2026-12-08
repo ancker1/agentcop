@@ -177,10 +177,33 @@ describe('always-loaded-budget', () => {
 
 describe('duplicate-content', () => {
   const para = 'Keep functions small and name them after what they return, not how they compute it.';
-  it('flags and fixes repeats within a file', () => {
-    const files = { 'CLAUDE.md': `# A\n\n${para}\n\n# B\n\n${para}\n\nEnd.\n` };
-    expect(check('duplicate-content', files)).toHaveLength(1);
-    expect(fixed('duplicate-content', files, 'CLAUDE.md')).toBe(`# A\n\n${para}\n\n# B\n\nEnd.\n`);
+  it('warns about repeats in the same section, without a fix', () => {
+    const f = check('duplicate-content', { 'CLAUDE.md': `# A\n\n${para}\n\nMore.\n\n${para}\n` });
+    expect(f).toHaveLength(1);
+    expect(f[0]!.severity).toBe('warn');
+    expect(f[0]!.fix).toBeUndefined();
+  });
+  it('reports a repeat in another section as info, without a fix', () => {
+    const f = check('duplicate-content', { 'CLAUDE.md': `# A\n\n${para}\n\n# B\n\n${para}\n\nEnd.\n` });
+    expect(f).toHaveLength(1);
+    expect(f[0]!.severity).toBe('info');
+    expect(f[0]!.fix).toBeUndefined();
+  });
+  // anthropics/skills doc-coauthoring: each alternative path needs the same step.
+  it('skips a step repeated in an alternative "If …:" path', () => {
+    const step = 'Inform them that the initial structure with placeholders for all sections will be created.';
+    const doc = `## Step 1\n\n**If access to artifacts:**\n\nUse create_file.\n\n${step}\n\n**If no access to artifacts:**\n\nCreate a markdown file.\n\n${step}\n`;
+    expect(check('duplicate-content', { 'CLAUDE.md': doc })).toEqual([]);
+    const q = 'Generate 5-10 questions that readers would realistically ask about this document.';
+    const doc2 = `**If access to sub-agents is available (e.g., in Claude Code):**\n\n### Step 1\n\n${q}\n\n---\n\n**If no access to sub-agents (e.g., claude.ai web interface):**\n\n### Step 1: Predict Reader Questions\n\n${q}\n`;
+    expect(check('duplicate-content', { 'CLAUDE.md': doc2 })).toEqual([]);
+  });
+  // apache/airflow registry/AGENTS.md: "When …:" introduces instructions, it isn't an alternative path.
+  it('still reports a repeat when only a "When …:" or a later "If …:" line sits between', () => {
+    const when = `${para}\n\nWhen adding or modifying features:\n\n- Test it.\n\n${para}\n`;
+    expect(check('duplicate-content', { 'CLAUDE.md': when })).toHaveLength(1);
+    const ifOnlyBefore2nd = `${para}\n\nIf the build fails:\n\n- Retry.\n\n${para}\n`;
+    expect(check('duplicate-content', { 'CLAUDE.md': ifOnlyBefore2nd })).toHaveLength(1);
   });
   it('suggests importing AGENTS.md when CLAUDE.md copies it', () => {
     const f = check('duplicate-content', { 'AGENTS.md': `- ${para}\n`, 'CLAUDE.md': `- ${para}\n` });
@@ -209,6 +232,23 @@ describe('broken-path-reference', () => {
     const f = check('broken-path-reference', { 'CLAUDE.md': 'Handlers in `src/handlers/`, routes in `src/routes.ts`.\n', 'src/routes.ts': '' });
     expect(f).toHaveLength(1);
     expect(f[0]!.message).toMatch(/src\/handlers\//);
+  });
+  // anthropics/skills claude-api and modelcontextprotocol/servers AGENTS.md.
+  it('skips paths the text says are optional or deleted', () => {
+    const files = {
+      'CLAUDE.md': [
+        'Run `report/build-report.mjs` when it is on disk, else `report/lite.mjs`.',
+        'Load `report/extra.md` if present.',
+        '| `refresh.yml` | `.github/dependabot.yml` (deleted) |',
+        '- Never re-add `.github/dependabot.yml`.',
+        '`.github/dependabot.yml` is gone and security updates are off.',
+        'Handlers moved; see `report/missing.ts`.',
+      ].join('\n') + '\n',
+      'report/lite.mjs': '',
+      '.github/workflows/ci.yml': '',
+    };
+    const f = check('broken-path-reference', files);
+    expect(f.map((x) => x.line)).toEqual([6]);
   });
   it('skips placeholders, packages, generated and gitignored paths', () => {
     expect(

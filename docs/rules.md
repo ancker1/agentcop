@@ -25,7 +25,7 @@ Silence one line with `<!-- agentcop-disable-next-line rule-id -->`, or a whole 
 | [`cursor-rule-activation`](#cursor-rule-activation) | Triggering | warn |  | A Cursor rule needs `alwaysApply`, `globs` or a `description`, or it is never applied automatically. |
 | [`file-token-budget`](#file-token-budget) | Token budget | warn |  | Each agent file stays within a token budget for its kind. |
 | [`always-loaded-budget`](#always-loaded-budget) | Token budget | warn |  | Everything loaded into every session (root instruction files, unscoped rules and their @imports) stays within budget. |
-| [`duplicate-content`](#duplicate-content) | Token budget | warn | yes | The same paragraph or list item appears twice, in one file or across files. |
+| [`duplicate-content`](#duplicate-content) | Token budget | warn |  | The same paragraph or list item appears twice, in one file or across files. |
 | [`broken-link`](#broken-link) | Stale references | error |  | Relative markdown links must point to files that exist. |
 | [`broken-path-reference`](#broken-path-reference) | Stale references | warn |  | File paths written in `code` should exist. |
 | [`broken-import`](#broken-import) | Stale references | error |  | `@path` imports in CLAUDE.md, GEMINI.md and Claude rules must point to files that exist. |
@@ -260,11 +260,11 @@ Root CLAUDE.md/AGENTS.md, rules without `paths`, Cursor rules with `alwaysApply`
 
 ### duplicate-content
 
-**Default:** warn · **Fixable** with `--fix`
+**Default:** warn
 
 The same paragraph or list item appears twice, in one file or across files.
 
-Repeated text costs tokens twice and drifts apart when only one copy gets updated. Within one file, `--fix` removes the later copy. Across files, keep one source; a CLAUDE.md that mirrors AGENTS.md can be the single line `@AGENTS.md`.
+Repeated text costs tokens twice and drifts apart when only one copy gets updated. Across files, keep one source; a CLAUDE.md that mirrors AGENTS.md can be the single line `@AGENTS.md`. Within one file, a step repeated in an alternative path ("If no access to sub-agents:") is needed in both, so those are not reported, and a repeat in another section is only info. There is no automatic fix: deleting a copy can leave a path with a missing step.
 
 | Option | Default |
 | --- | --- |
@@ -292,7 +292,7 @@ See [deployment](docs/deploy.md) before releasing.
 
 File paths written in `code` should exist.
 
-Instructions like "put handlers in `src/api/handlers/`" go stale after a refactor, and the agent then recreates the old layout. Paths are checked relative to the file's folder and each folder above it, so monorepo paths written from the workspace root work. Placeholders (`path/to/…`), gitignored and generated folders are skipped. Only spans that contain a slash and end in a file extension or `/` count as paths.
+Instructions like "put handlers in `src/api/handlers/`" go stale after a refactor, and the agent then recreates the old layout. Paths are checked relative to the file's folder and each folder above it, so monorepo paths written from the workspace root work. Placeholders (`path/to/…`), gitignored and generated folders are skipped, and so are lines that say the path is optional ("if present", "when it is on disk") or was deleted. Only spans that contain a slash and end in a file extension or `/` count as paths.
 
 Example that triggers it:
 

@@ -1,5 +1,5 @@
 import { alwaysLoadedContext } from '../imports.ts';
-import { offsetOf, proseLines } from '../parse.ts';
+import { proseLines } from '../parse.ts';
 import { estimateTokens, formatTokens, stripInlineCode } from '../text.ts';
 import { posix } from 'node:path';
 import { unitOf } from '../project.ts';
@@ -73,6 +73,37 @@ interface Block {
   norm: string;
 }
 
+// "**If no access to artifacts:**", "If the tests fail:", "Otherwise:" open an alternative path.
+// "When adding features:" does not: it introduces instructions, it doesn't choose between paths.
+const BRANCH_RE = /^(?:#{1,6}\s+)?(?:\*\*|__)?\s*(?:if|otherwise|else|unless)\b[^\n]*:\s*(?:\*\*|__)?\s*$/i;
+const HEADING_RE = /^#{1,6}\s/;
+
+/** Line numbers of headings and branch openers ("If …:") outside code blocks. */
+function markers(file: AgentFile): { headings: number[]; branches: number[] } {
+  const headings: number[] = [];
+  const branches: number[] = [];
+  for (const { line, text } of proseLines(file)) {
+    const t = text.trim();
+    if (HEADING_RE.test(t)) headings.push(line);
+    if (BRANCH_RE.test(t)) branches.push(line);
+  }
+  return { headings, branches };
+}
+
+const between = (lines: number[], a: number, b: number) => lines.some((l) => l > a && l < b);
+
+/** Both copies sit under an "If …:" line, and a later one opens the second copy's path. */
+function inAlternatives(branches: number[], first: Block, second: Block): boolean {
+  const opener = (line: number) => {
+    let found: number | undefined;
+    for (const l of branches) if (l < line) found = l;
+    return found;
+  };
+  const a = opener(first.start);
+  const b = opener(second.start);
+  return a !== undefined && b !== undefined && b > first.end;
+}
+
 function blocks(file: AgentFile, minChars: number): Block[] {
   const out: Block[] = [];
   let cur: { start: number; end: number; text: string[] } | null = null;
@@ -131,10 +162,10 @@ export const duplicateContent: Rule = {
     id: 'duplicate-content',
     category: 'budget',
     severity: 'warn',
-    fixable: true,
+    fixable: false,
     description: 'The same paragraph or list item appears twice, in one file or across files.',
     rationale:
-      'Repeated text costs tokens twice and drifts apart when only one copy gets updated. Within one file, `--fix` removes the later copy. Across files, keep one source; a CLAUDE.md that mirrors AGENTS.md can be the single line `@AGENTS.md`.',
+      'Repeated text costs tokens twice and drifts apart when only one copy gets updated. Across files, keep one source; a CLAUDE.md that mirrors AGENTS.md can be the single line `@AGENTS.md`. Within one file, a step repeated in an alternative path ("If no access to sub-agents:") is needed in both, so those are not reported, and a repeat in another section is only info. There is no automatic fix: deleting a copy can leave a path with a missing step.',
     defaults: { minChars: 60 },
   },
   check({ project, report, options }) {
@@ -143,6 +174,7 @@ export const duplicateContent: Rule = {
     const crossPairs = new Map<string, { a: Block; b: Block; count: number }>();
     for (const f of project.files) {
       const inFile = new Map<string, Block>();
+      let marks: ReturnType<typeof markers> | undefined;
       for (const b of blocks(f, minChars)) {
         const prev = inFile.get(b.norm) ?? first.get(b.norm);
         if (!inFile.has(b.norm)) inFile.set(b.norm, b);
@@ -151,13 +183,14 @@ export const duplicateContent: Rule = {
           continue;
         }
         if (prev.file === f) {
-          const start = offsetOf(f, b.start);
-          let end = offsetOf(f, b.end + 1);
-          if (b.end >= f.lines.length) end = f.text.length;
-          const prevBlank = b.start > 1 && f.lines[b.start - 2]!.trim() === '';
-          const nextBlank = (f.lines[b.end] ?? 'x').trim() === '';
-          if (prevBlank && nextBlank && b.end < f.lines.length) end = offsetOf(f, b.end + 2);
-          report({ file: f.path, line: b.start, message: `Repeats line ${prev.start} of this file. The model reads it twice and both copies need updating.`, fix: { start, end, text: '' } });
+          marks ??= markers(f);
+          // Each alternative path needs its own copy of a shared step.
+          if (inAlternatives(marks.branches, prev, b)) continue;
+          if (between(marks.headings, prev.end, b.start)) {
+            report({ file: f.path, line: b.start, severity: 'info', message: `Repeats line ${prev.start}, in another section. Fine if both sections need it; otherwise keep one.` });
+          } else {
+            report({ file: f.path, line: b.start, message: `Repeats line ${prev.start} of this file. The model reads it twice and both copies need updating.` });
+          }
         } else if (unitOf(project, prev.file) === unitOf(project, f)) {
           const key = `${prev.file.path}\0${f.path}`;
           const pair = crossPairs.get(key);

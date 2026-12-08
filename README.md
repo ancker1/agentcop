@@ -93,7 +93,7 @@ jobs:
           min-score: 80     # optional
 ```
 
-For [pre-commit](https://pre-commit.com), add `repo: https://github.com/ancker1/agentcop` with `rev: v0.1.0` and hook `id: agentcop`. Anywhere else, `npx agentcop` exits non-zero on errors, and `-f json` or `-f sarif` give machine-readable output.
+For [pre-commit](https://pre-commit.com), add `repo: https://github.com/ancker1/agentcop` with `rev: v0.1.1` and hook `id: agentcop`. Anywhere else, `npx agentcop` exits non-zero on errors, and `-f json` or `-f sarif` give machine-readable output.
 
 ## Configuration
 
