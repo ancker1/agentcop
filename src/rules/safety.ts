@@ -14,29 +14,42 @@ const SECRETS: [string, RegExp][] = [
 ];
 const PLACEHOLDER = /x{4,}|\.\.\.|your|example|changeme|placeholder|dummy|redacted|<|\*{3,}|0{8,}/i;
 
+function* findSecrets(lines: string[]): Generator<{ name: string; masked: string; line: number; column: number }> {
+  for (let i = 0; i < lines.length; i++) {
+    const text = lines[i]!;
+    for (const [name, re] of SECRETS) {
+      const m = re.exec(text);
+      if (!m) continue;
+      const value = m[1] ?? m[0];
+      if (PLACEHOLDER.test(value)) continue;
+      if (name === 'credential' && !(/[0-9]/.test(value) && /[A-Za-z]/.test(value))) continue;
+      yield { name, masked: `${value.slice(0, 4)}…${'*'.repeat(4)}`, line: i + 1, column: m.index + 1 };
+      break;
+    }
+  }
+}
+
 export const secret: Rule = {
   meta: {
     id: 'secret',
     category: 'safety',
     severity: 'error',
-    description: 'API keys, tokens and private keys must not be in agent files.',
+    description: 'API keys, tokens and private keys must not be in agent files or shared Claude Code config.',
     rationale:
       'Agent files are committed to git and sent to a model provider on every request. A key pasted into CLAUDE.md "so the agent can call the API" ends up in git history and in transcripts. Put it in an environment variable and tell the agent the variable\'s name.',
     example: 'Use this key for the staging API: sk-ant-api03-…',
   },
-  checkFile({ file: f, report }) {
-    f.lines.forEach((text, i) => {
-      for (const [name, re] of SECRETS) {
-        const m = re.exec(text);
-        if (!m) continue;
-        const value = m[1] ?? m[0];
-        if (PLACEHOLDER.test(value)) continue;
-        if (name === 'credential' && !(/[0-9]/.test(value) && /[A-Za-z]/.test(value))) continue;
-        const masked = `${value.slice(0, 4)}…${'*'.repeat(4)}`;
-        report({ file: f.path, line: i + 1, column: m.index + 1, message: `Possible ${name} (${masked}). Agent files are committed and sent to the model; use an environment variable and rotate this key.` });
-        break;
-      }
-    });
+  checkFile({ file, report }) {
+    for (const s of findSecrets(file.lines)) {
+      report({ ...s, message: `Possible ${s.name} (${s.masked}). Agent files are committed and sent to the model; use an environment variable and rotate this key.` });
+    }
+  },
+  checkConfig({ config, report }) {
+    // settings.local.json is personal and usually not committed.
+    if (!config.shared) return;
+    for (const s of findSecrets(config.lines)) {
+      report({ ...s, message: `Possible ${s.name} (${s.masked}). This file is committed and shared; reference an environment variable instead (Claude Code expands variables in these files) and rotate this key.` });
+    }
   },
 };
 

@@ -5,6 +5,7 @@
 // - Claude Code: code.claude.com/docs (skills, subagents, rules, tools reference)
 // - Agent Skills: agentskills.io/specification
 // - Cursor: cursor.com/docs (rules)
+// - Claude Code settings, hooks and MCP: code.claude.com/docs/en/settings, /hooks, /mcp
 import type { FileKind } from '../types.ts';
 
 export const SKILL_FIELDS = [
@@ -73,3 +74,24 @@ export const BOOLEANS: Partial<Record<FileKind, string[]>> = {
 };
 
 export const MODEL_ALIASES = ['sonnet', 'opus', 'haiku', 'fable', 'inherit', 'default', 'opusplan', 'best'];
+
+/** Hook events Claude Code accepts in settings and plugin hooks (code.claude.com/docs/en/hooks). */
+export const HOOK_EVENTS = [
+  'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PostToolBatch', 'Notification', 'UserPromptSubmit', 'UserPromptExpansion',
+  'SessionStart', 'SessionEnd', 'Stop', 'StopFailure', 'SubagentStart', 'SubagentStop', 'PreCompact', 'PostCompact',
+  'PreModelSwitch', 'PostModelSwitch', 'PermissionRequest', 'PermissionDenied', 'Setup', 'TeammateIdle', 'TaskCreated',
+  'TaskCompleted', 'Elicitation', 'ElicitationResult', 'ConfigChange', 'DirectoryAdded', 'WorktreeCreate', 'WorktreeRemove',
+  'InstructionsLoaded', 'CwdChanged', 'FileChanged', 'MessageDisplay',
+];
+
+/** Events whose matcher is compared with the tool name. */
+export const TOOL_EVENTS = new Set(['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'PermissionRequest', 'PermissionDenied']);
+
+/** Handler types a hook can have. */
+export const HOOK_TYPES = ['command', 'prompt', 'agent', 'http', 'mcp_tool'];
+
+/** Values of `permissions.defaultMode` in settings. */
+export const PERMISSION_MODES = ['default', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions', 'manual'];
+
+/** MCP server transports in `.mcp.json`. */
+export const MCP_TYPES = ['stdio', 'http', 'sse', 'ws'];

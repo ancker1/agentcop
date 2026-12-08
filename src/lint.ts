@@ -2,7 +2,7 @@ import { writeFileSync } from 'node:fs';
 import { resolveRule } from './config.ts';
 import { alwaysLoadedContext } from './imports.ts';
 import { loadProject, type LoadOptions } from './project.ts';
-import { rules as allRules } from './rules/index.ts';
+import { officialRules, rules as allRules } from './rules/index.ts';
 import { computeScore } from './score.ts';
 import { disableComments } from './suppress.ts';
 import type { AgentFile, Config, Finding, Fix, LintResult, Project, ReportInput, Rule } from './types.ts';
@@ -38,12 +38,14 @@ export interface LintOptions extends LoadOptions {
   fix?: boolean;
   /** Use only these rules (for tests and the API). Defaults to all rules. */
   rules?: Rule[];
+  /** Also run the official validators (claude plugin validate, skills-ref) that are installed. */
+  official?: boolean;
 }
 
 export function runRules(project: Project, config: Config, rules: Rule[] = allRules): Finding[] {
   const findings: Finding[] = [];
   const sups = new Map(project.files.map((f) => [f.path, suppressions(f)]));
-  const ruleIds = new Set([...allRules, ...rules].map((r) => r.meta.id));
+  const ruleIds = new Set([...allRules, ...officialRules, ...rules].map((r) => r.meta.id));
   for (const rule of rules) {
     const r = resolveRule(rule, config);
     if (r.severity === 'off') continue;
@@ -62,6 +64,14 @@ export function runRules(project: Project, config: Config, rules: Rule[] = allRu
     };
     const crashed = (e: unknown, file: string) =>
       findings.push({ ruleId: rule.meta.id, severity: 'error', message: `Rule crashed: ${(e as Error).message}. Please report this.`, file, line: 1, column: 1 });
+    if (rule.check) {
+      try {
+        rule.check({ project, options: r.options, ruleIds, report });
+      } catch (e) {
+        crashed(e, project.files[0]?.path ?? project.configs[0]?.path ?? '.');
+      }
+      continue;
+    }
     if (rule.checkFile) {
       const kinds = rule.meta.kinds;
       for (const file of project.files) {
@@ -73,11 +83,16 @@ export function runRules(project: Project, config: Config, rules: Rule[] = allRu
           crashed(e, file.path);
         }
       }
-    } else {
-      try {
-        rule.check({ project, options: r.options, ruleIds, report });
-      } catch (e) {
-        crashed(e, project.files[0]?.path ?? '.');
+    }
+    if (rule.checkConfig) {
+      const kinds = rule.meta.configKinds;
+      for (const config of project.configs) {
+        if (kinds && !kinds.includes(config.kind)) continue;
+        try {
+          rule.checkConfig({ project, config, options: r.options, ruleIds, report: (input) => report({ ...input, file: input.file ?? config.path }) });
+        } catch (e) {
+          crashed(e, config.path);
+        }
       }
     }
   }
@@ -126,7 +141,8 @@ export function lint(root: string, opts: LintOptions = {}): LintResult {
   const config = opts.config ?? {};
   const load = () => loadProject(root, { ignore: config.ignore, files: opts.files, pathBudget: opts.pathBudget });
   let project = load();
-  let findings = runRules(project, config, opts.rules);
+  const rules = opts.rules ?? (opts.official ? [...allRules, ...officialRules] : allRules);
+  let findings = runRules(project, config, rules);
   let fixed = 0;
 
   if (opts.fix) {
@@ -136,22 +152,24 @@ export function lint(root: string, opts: LintOptions = {}): LintResult {
       for (const f of findings) if (f.fix) byFile.set(f.file, [...(byFile.get(f.file) ?? []), f.fix]);
       if (byFile.size === 0) break;
       for (const [path, fixes] of byFile) {
-        const file = project.files.find((x) => x.path === path)!;
+        const file = project.files.find((x) => x.path === path) ?? project.configs.find((x) => x.path === path);
+        if (!file) continue;
         const raw = project.read(path) ?? file.text;
         const { text, applied } = applyFixes(raw, fixes.map((fx) => toRawFix(raw, fx)));
         fixed += applied;
         writeFileSync(file.absPath, text);
       }
       project = load();
-      findings = runRules(project, config, opts.rules);
+      findings = runRules(project, config, rules);
     }
   }
 
   return {
     root: project.root,
     files: project.files,
+    configs: project.configs,
     findings,
-    score: computeScore(findings, project.files.length),
+    score: computeScore(findings, project.files.length + project.configs.length),
     alwaysLoadedTokens: alwaysLoadedContext(project).total,
     fixed,
   };

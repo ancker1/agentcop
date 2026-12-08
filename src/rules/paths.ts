@@ -3,7 +3,7 @@ import { compileGlob } from '../glob.ts';
 import { offsetOf, proseLines } from '../parse.ts';
 import { ancestors, fileDir, isRepoSpecific } from '../project.ts';
 import type { Project, Rule } from '../types.ts';
-import { fromTemplate, movedTo } from './references.ts';
+import { fromTemplate, GENERATED, movedTo } from './references.ts';
 
 const PATH_RE = /^(?:\.{1,2}\/)?(?:[\w@.-]+\/)+(?:[\w@-][\w@.-]*\.[A-Za-z0-9]{1,10})?$/;
 const EXAMPLE_RE = /\be\.g\.|\bexamples?\b|\bfor instance\b|\bsuch as\b/i;
@@ -15,7 +15,6 @@ const ELSEWHERE_RE = /\binstalled\s+package\b|\bsource\s+repo(?:sitory)?\b|\b(?:
 // Other tools' instruction files, named when listing what a tool reads: `.github/copilot-instructions.md`.
 const AGENT_FILE_RE = /(?:^|\/)(?:AGENTS?\.md|CLAUDE\.md|GEMINI\.md|copilot-instructions\.md|\.cursorrules|\.windsurfrules|\.clinerules)$/;
 const PLACEHOLDER_RE = /(^|\/)(path\/to|example|examples?-|foo|bar|baz|your|my[-_]|some[-_]|xxx)|YYYY|<[^>]+>/i;
-const GENERATED = new Set(['dist', 'build', 'out', 'coverage', 'node_modules', '.next', 'target', 'tmp', '.cache']);
 
 /** True if `path` (relative to root) is ignored by a .gitignore in `dirs` (each relative to root). */
 function makeIgnoreCheck(project: Project) {

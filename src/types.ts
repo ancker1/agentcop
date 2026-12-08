@@ -13,7 +13,34 @@ export type Severity = 'error' | 'warn' | 'info';
  */
 export type FileKind = 'instructions' | 'skill' | 'agent' | 'command' | 'rule' | 'cursor-rule';
 
-export type Category = 'structure' | 'triggering' | 'budget' | 'stale' | 'consistency' | 'style' | 'safety';
+export type Category = 'structure' | 'triggering' | 'budget' | 'stale' | 'consistency' | 'style' | 'safety' | 'config';
+
+/**
+ * Claude Code configuration in JSON, checked alongside the agent files:
+ * - settings: .claude/settings.json and .claude/settings.local.json (permissions, hooks, env)
+ * - mcp: .mcp.json (MCP servers), in a project or a plugin
+ * - plugin-hooks: hooks/hooks.json in a Claude Code plugin
+ */
+export type ConfigKind = 'settings' | 'mcp' | 'plugin-hooks';
+
+export interface ConfigFile {
+  /** Path relative to the project root, with forward slashes. */
+  path: string;
+  absPath: string;
+  kind: ConfigKind;
+  text: string;
+  lines: string[];
+  /** The parsed JSON, or undefined when it does not parse. */
+  data: unknown;
+  /** Where JSON parsing failed. */
+  error?: { message: string; line: number; column: number };
+  /** Checked in and shared with everyone who clones the repo (false for settings.local.json). */
+  shared: boolean;
+  /** The folder its relative paths resolve against: the project for settings and .mcp.json, the plugin for plugin files. */
+  baseDir: string;
+  /** Line and column of the key or item at a JSON path, or of the deepest part of it that exists. */
+  locate(path: readonly (string | number)[]): { line: number; column: number };
+}
 
 export interface Frontmatter {
   /** Parsed mapping, or null when the YAML is invalid or not a mapping. */
@@ -53,6 +80,7 @@ export interface AgentFile {
 export interface Project {
   root: string;
   files: AgentFile[];
+  configs: ConfigFile[];
   /** True if a path (relative to root, or absolute) exists on disk. */
   exists(path: string): boolean;
   /** Read a file relative to root; undefined if missing. */
@@ -113,6 +141,12 @@ export interface FileContext extends Omit<RuleContext, 'report'> {
   report(finding: Omit<ReportInput, 'file'> & { file?: string }): void;
 }
 
+/** What `checkConfig` gets: the rule context plus the config file, which reports default to. */
+export interface ConfigContext extends Omit<RuleContext, 'report'> {
+  config: ConfigFile;
+  report(finding: Omit<ReportInput, 'file'> & { file?: string }): void;
+}
+
 export interface RuleMeta {
   id: string;
   category: Category;
@@ -128,15 +162,18 @@ export interface RuleMeta {
   example?: string;
   /** The kinds of file `checkFile` runs on. Omitted means every file. */
   kinds?: FileKind[];
+  /** The kinds of config file `checkConfig` runs on. Omitted means every config file. */
+  configKinds?: ConfigKind[];
 }
 
 /**
- * A rule checks one file at a time with `checkFile` (most rules), or the whole project at once
- * with `check` (rules that compare files, such as contradictions between them).
+ * A rule checks one file at a time with `checkFile` (agent files) and `checkConfig` (config
+ * files), or the whole project at once with `check` (rules that compare files, such as
+ * contradictions between them).
  */
 export type Rule =
-  | { meta: RuleMeta; checkFile(ctx: FileContext): void; check?: undefined }
-  | { meta: RuleMeta; check(ctx: RuleContext): void; checkFile?: undefined };
+  | { meta: RuleMeta; checkFile?(ctx: FileContext): void; checkConfig?(ctx: ConfigContext): void; check?: undefined }
+  | { meta: RuleMeta; check(ctx: RuleContext): void; checkFile?: undefined; checkConfig?: undefined };
 
 export type RuleSetting = 'off' | Severity | [Severity | 'off', Record<string, unknown>?];
 
@@ -149,6 +186,7 @@ export interface Config {
 export interface LintResult {
   root: string;
   files: AgentFile[];
+  configs: ConfigFile[];
   findings: Finding[];
   score: number;
   alwaysLoadedTokens: number;

@@ -1,5 +1,7 @@
 import type { Rule } from '../types.ts';
 import { alwaysLoadedBudget, duplicateContent, fileTokenBudget } from './budget.ts';
+import { officialRules } from './official.ts';
+import { configSyntax, hookConfig, mcpServer, permissionRule } from './config.ts';
 import { conflictingDirectives } from './consistency.ts';
 import { scopeMatchesNothing } from './scope.ts';
 import { dangerousInstruction, secret } from './safety.ts';
@@ -38,6 +40,13 @@ export const rules: Rule[] = [
   vagueInstruction,
   secret,
   dangerousInstruction,
+  configSyntax,
+  hookConfig,
+  permissionRule,
+  mcpServer,
 ];
 
-export const ruleById = new Map(rules.map((r) => [r.meta.id, r]));
+/** Every rule by id, the official validators included, so config can set them. */
+export const ruleById = new Map([...rules, ...officialRules].map((r) => [r.meta.id, r]));
+
+export { officialRules };

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { findConfig } from './config.ts';
+import { classifyConfig } from './configfile.ts';
 import { lint } from './lint.ts';
 import { classify } from './project.ts';
 import type { Finding } from './types.ts';
@@ -35,24 +36,27 @@ export function runHook(input: string): { code: number; stderr: string } {
   };
   const root = inside(cwd) ? cwd : (gitRoot(file) ?? dirname(file));
   const rel = relative(root, file).split(sep).join('/');
-  if (!classify(rel, root)) return quiet;
+  const isConfig = !!classifyConfig(rel, root);
+  if (!isConfig && !classify(rel, root)) return quiet;
 
   const config = findConfig(root)?.config ?? {};
   const result = lint(root, { config, files: [file] });
   // Info findings are suggestions; while Claude is mid-task, only pass on what needs fixing.
   const findings = result.findings.filter((f) => f.severity !== 'info' && f.file === rel);
   if (findings.length === 0) return quiet;
-  return { code: 2, stderr: format(rel, findings) };
+  return { code: 2, stderr: format(rel, findings, isConfig) };
 }
 
-function format(rel: string, findings: Finding[]): string {
+function format(rel: string, findings: Finding[], isConfig: boolean): string {
   const lines = findings
     .sort((a, b) => a.line - b.line || a.column - b.column)
     .map((f) => `- line ${f.line}: ${f.message} [${f.ruleId}]`);
   const noun = findings.length === 1 ? 'problem' : 'problems';
   return (
     `agentcop found ${findings.length} ${noun} in ${rel}:\n${lines.join('\n')}\n` +
-    'Fix them, or leave a line alone with <!-- agentcop-disable-next-line rule-id --> if it is intended.\n'
+    (isConfig
+      ? 'Fix them, or turn the rule off in agentcop.config.json if it is intended.\n'
+      : 'Fix them, or leave a line alone with <!-- agentcop-disable-next-line rule-id --> if it is intended.\n')
   );
 }
 

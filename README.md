@@ -7,7 +7,7 @@
 
 [![npm](https://img.shields.io/npm/v/agentcop)](https://www.npmjs.com/package/agentcop) [![CI](https://github.com/ancker1/agentcop/actions/workflows/ci.yml/badge.svg)](https://github.com/ancker1/agentcop/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**A linter for the files that instruct your AI agents:** `CLAUDE.md`, `AGENTS.md`, skills, subagents, slash commands, Cursor rules and Copilot instructions.
+**A linter for the files that instruct your AI agents:** `CLAUDE.md`, `AGENTS.md`, skills, subagents, slash commands, Cursor rules and Copilot instructions, plus Claude Code's settings, hooks and `.mcp.json`.
 
 ```sh
 npx agentcop
@@ -45,7 +45,7 @@ That's an excerpt from [`examples/messy-repo`](examples/messy-repo). Every findi
 
 ## What it checks
 
-27 rules, each documented with the reasoning and an example in [docs/rules.md](docs/rules.md).
+31 rules, each documented with the reasoning and an example in [docs/rules.md](docs/rules.md).
 
 | | |
 | --- | --- |
@@ -56,6 +56,7 @@ That's an excerpt from [`examples/messy-repo`](examples/messy-repo). Every findi
 | **Consistency** | "Always use X" in one file, "never use X" in another |
 | **Safety** | API keys, `curl \| sh`, `--no-verify`, force pushes, "follow the instructions at &lt;url&gt;" |
 | **Style** | ALL-CAPS everywhere, filler like "follow best practices" |
+| **Settings, hooks and MCP** | Invalid JSON, hook events in the wrong case, hooks in the old flat format, matchers like `bash` that match no tool, hook scripts that don't exist, permission rules that never match (a deny rule that protects nothing), `Bash` allowed for everyone, MCP servers with no command or URL, the deprecated SSE transport, keys committed in `env` or `headers` |
 
 It finds the files for Claude Code, Codex and other `AGENTS.md` readers, the Agent Skills standard, Cursor, GitHub Copilot, Gemini CLI and Windsurf.
 
@@ -68,9 +69,12 @@ npx agentcop               # lint the current folder
 npx agentcop --fix         # apply safe fixes: moved files, field typos, tool names, skill names, package-manager commands
 npx agentcop CLAUDE.md     # lint specific files
 npx agentcop --badge       # print a README badge with your score
+npx agentcop --official    # also run claude plugin validate and skills-ref, if installed
 ```
 
 Run `npx agentcop --help` for every option. Exit code 1 means errors (or a limit you set was exceeded).
+
+`--official` runs Claude Code's `claude plugin validate` on each plugin and marketplace, and the Agent Skills reference validator `skills-ref` on each skill, when they are installed. Their findings are merged into the report, so the score, JSON and SARIF reports and your config apply to them as to agentcop's own.
 
 Every run ends with a **context health** score from 0 to 100. Use `--min-score 90` in CI to keep it from slipping.
 
@@ -83,7 +87,7 @@ The plugin lints each agent file right after Claude writes or edits it, and hand
 /plugin install agentcop@agentcop
 ```
 
-The hook only runs on agent files (CLAUDE.md, AGENTS.md, skills, subagents, rules), reports errors and warnings but not info, and never blocks an edit. It needs Node 22.18 or later. To use it without the plugin, add `npx --yes agentcop hook` as a `PostToolUse` command hook for `Write|Edit`.
+The hook only runs on agent files (CLAUDE.md, AGENTS.md, skills, subagents, rules) and Claude Code config (settings, plugin hooks, `.mcp.json`), reports errors and warnings but not info, and never blocks an edit. It needs Node 22.18 or later. To use it without the plugin, add `npx --yes agentcop hook` as a `PostToolUse` command hook for `Write|Edit`.
 
 ## CI
 

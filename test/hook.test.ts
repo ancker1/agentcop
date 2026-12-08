@@ -16,6 +16,13 @@ describe('Claude Code hook', () => {
     expect(r.stderr).toContain('agentcop found 1 problem in CLAUDE.md:');
     expect(r.stderr).toContain('- line 3: Link target `docs/gone.md` does not exist. [broken-link]');
   });
+  it('checks edited settings and .mcp.json files, without suggesting comments JSON cannot hold', () => {
+    const root = repo({ '.claude/settings.json': '{ "hooks": { "pretooluse": [] } }\n' });
+    const r = runHook(payload(root, join(root, '.claude/settings.json')));
+    expect(r.code).toBe(2);
+    expect(r.stderr).toMatch(/PreToolUse/);
+    expect(r.stderr).not.toMatch(/agentcop-disable/);
+  });
   it('accepts paths relative to the session folder', () => {
     const root = repo({ '.claude/skills/x/SKILL.md': '---\nname: y\ndescription: Do x. Use when asked to do x.\n---\n\nDo x.\n' });
     const r = runHook(payload(root, '.claude/skills/x/SKILL.md'));

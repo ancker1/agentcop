@@ -1,8 +1,9 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { classifyConfig, makeConfigFile } from './configfile.ts';
 import { compileGlob } from './glob.ts';
 import { makeFile } from './parse.ts';
-import type { AgentFile, FileKind, PackageManager, Project } from './types.ts';
+import type { AgentFile, ConfigFile, FileKind, PackageManager, Project } from './types.ts';
 
 export const SKIP_DIRS = new Set([
   'node_modules', '.git', 'dist', 'build', 'out', 'coverage', '.next', '.nuxt', 'vendor', 'target',
@@ -204,7 +205,17 @@ export function loadProject(rootArg: string, opts: LoadOptions = {}): Project {
   }
 
   const files: AgentFile[] = [];
+  const configs: ConfigFile[] = [];
   for (const p of paths.sort()) {
+    const configKind = classifyConfig(p, root);
+    if (configKind) {
+      try {
+        configs.push(makeConfigFile(p, join(root, p), configKind, readFileSync(join(root, p), 'utf8')));
+      } catch {
+        // Unreadable: nothing to check.
+      }
+      continue;
+    }
     const explicit = !!opts.files?.length;
     const kind = classify(p, root) ?? (explicit && /\.(md|mdc)$/i.test(p) ? 'instructions' : null);
     if (!kind) continue;
@@ -309,6 +320,7 @@ export function loadProject(rootArg: string, opts: LoadOptions = {}): Project {
   return {
     root,
     files,
+    configs,
     exists,
     read: (p) => {
       try {

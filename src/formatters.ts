@@ -44,8 +44,9 @@ export function formatPretty(result: LintResult, c: Colors, opts: { cwd?: string
   for (const f of result.findings) n[f.severity]++;
   const fixable = result.findings.filter((f) => f.fix).length;
   out.push('');
-  if (result.files.length === 0) {
-    out.push(c.yellow('No agent files found (CLAUDE.md, AGENTS.md, SKILL.md, .claude/, .cursor/rules/).'));
+  const checked = result.files.length + result.configs.length;
+  if (checked === 0) {
+    out.push(c.yellow('No agent files found (CLAUDE.md, AGENTS.md, SKILL.md, .claude/, .cursor/rules/, .mcp.json).'));
     return out.join('\n');
   }
   const scoreText = `context health ${result.score}/100`;
@@ -54,7 +55,7 @@ export function formatPretty(result: LintResult, c: Colors, opts: { cwd?: string
   const parts = [
     result.findings.length === 0 ? c.green('✔ No problems') : `${n.error ? c.red(`✖ ${plural(n.error, 'error')}`) : c.green('✔ 0 errors')}, ${plural(n.warn, 'warning')}, ${n.info} info`,
     c.bold(paint(scoreText)),
-    `${plural(result.files.length, 'file')} checked`,
+    `${plural(checked, 'file')} checked`,
     `~${formatTokens(result.alwaysLoadedTokens)} tokens loaded every session`,
   ];
   out.push(parts.join(c.dim('  ·  ')));
@@ -89,7 +90,10 @@ export function formatJson(result: LintResult): string {
       score: result.score,
       alwaysLoadedTokens: result.alwaysLoadedTokens,
       fixed: result.fixed,
-      files: result.files.map((f) => ({ path: f.path, kind: f.kind, alwaysLoaded: f.alwaysLoaded })),
+      files: [
+        ...result.files.map((f) => ({ path: f.path, kind: f.kind, alwaysLoaded: f.alwaysLoaded })),
+        ...result.configs.map((f) => ({ path: f.path, kind: f.kind, alwaysLoaded: false })),
+      ],
       findings: result.findings.map((f) => {
         const { fix, ...rest } = f;
         return { ...rest, fixable: !!fix, fix: fixRange(result, f) };

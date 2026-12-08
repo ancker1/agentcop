@@ -7,7 +7,8 @@ import { CONFIG_FILES, ConfigError, findConfig, loadConfigFile, STARTER_CONFIG }
 import { colors, formatJson, formatPretty, formatSarif } from './formatters.ts';
 import { runHook } from './hook.ts';
 import { lint } from './lint.ts';
-import { rules } from './rules/index.ts';
+import { officialRules, rules } from './rules/index.ts';
+import { officialAvailability } from './rules/official.ts';
 import { badgeMarkdown } from './score.ts';
 import type { Config } from './types.ts';
 
@@ -25,6 +26,7 @@ Options
       --json-file <file>  Also write a JSON report, whatever the format
       --sarif-file <file> Also write a SARIF report, whatever the format
       --fix              Fix what can be fixed automatically
+      --official         Also run claude plugin validate and skills-ref, if installed
   -c, --config <file>    Use this config file
   -q, --quiet            Report errors only
       --max-warnings <n> Fail if there are more than n warnings
@@ -36,7 +38,8 @@ Options
   -h, --help             Show this help
 
 Checks CLAUDE.md, AGENTS.md, GEMINI.md, .github/copilot-instructions.md,
-SKILL.md, .claude/{agents,commands,rules}/ and .cursor/rules/.
+SKILL.md, .claude/{agents,commands,rules}/, .cursor/rules/, and Claude Code
+settings, plugin hooks and .mcp.json.
 Exit code 1 when there are errors (or limits are exceeded), 2 on bad usage.
 `;
 
@@ -60,6 +63,7 @@ export function main(argv: string[]): number {
         'json-file': { type: 'string' },
         'sarif-file': { type: 'string' },
         fix: { type: 'boolean', default: false },
+        official: { type: 'boolean', default: false },
         config: { type: 'string', short: 'c' },
         quiet: { type: 'boolean', short: 'q', default: false },
         'max-warnings': { type: 'string' },
@@ -82,8 +86,9 @@ export function main(argv: string[]): number {
   if (o.help) return void process.stdout.write(HELP), 0;
   if (o.version) return void process.stdout.write(`${version()}\n`), 0;
   if (o['list-rules']) {
-    const width = Math.max(...rules.map((r) => r.meta.id.length));
-    for (const r of rules) {
+    const all = [...rules, ...officialRules];
+    const width = Math.max(...all.map((r) => r.meta.id.length));
+    for (const r of all) {
       process.stdout.write(`${r.meta.id.padEnd(width)}  ${r.meta.severity.padEnd(5)}  ${r.meta.fixable ? 'fix' : '   '}  ${c.dim(r.meta.description)}\n`);
     }
     return 0;
@@ -141,19 +146,25 @@ export function main(argv: string[]): number {
     if (o.config) config = loadConfigFile(o.config);
     else config = findConfig(resolve(root))?.config ?? {};
 
-    const result = lint(root, { config, files, fix: o.fix });
+    if (o.official) {
+      // Say which validators ran, on stderr so JSON and SARIF on stdout stay clean.
+      const missing = Object.entries(officialAvailability()).filter(([, ok]) => !ok).map(([id]) => (id === 'skills-ref' ? 'skills-ref' : 'claude'));
+      if (missing.length) process.stderr.write(c.dim(`--official: ${missing.join(' and ')} not installed, skipped.\n`));
+    }
+    const result = lint(root, { config, files, fix: o.fix, official: o.official });
+    const metas = (o.official ? [...rules, ...officialRules] : rules).map((r) => r.meta);
     // Count before --quiet hides warnings, so --max-warnings still applies.
     const errors = result.findings.filter((f) => f.severity === 'error').length;
     const warnings = result.findings.filter((f) => f.severity === 'warn').length;
     // Extra reports, for the GitHub Action, which needs SARIF and JSON from the same run. Written
     // before --quiet filters findings, so they always hold the full result.
     if (o['json-file']) writeFileSync(o['json-file'], `${formatJson(result)}\n`);
-    if (o['sarif-file']) writeFileSync(o['sarif-file'], `${formatSarif(result, version())}\n`);
+    if (o['sarif-file']) writeFileSync(o['sarif-file'], `${formatSarif(result, version(), metas)}\n`);
     if (o.quiet) result.findings = result.findings.filter((f) => f.severity === 'error');
 
     let report: string;
     if (o.format === 'json') report = formatJson(result);
-    else if (o.format === 'sarif') report = formatSarif(result, version());
+    else if (o.format === 'sarif') report = formatSarif(result, version(), metas);
     else report = formatPretty(result, c);
     if (o.badge && o.format === 'pretty') report += `\n\nREADME badge:\n${badgeMarkdown(result.score)}`;
 

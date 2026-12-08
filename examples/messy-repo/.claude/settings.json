@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": ["Bash", "Read"],
+    "deny": ["read(./.env)"]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/format.sh" }]
+      }
+    ]
+  }
+}

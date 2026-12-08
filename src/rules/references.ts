@@ -41,3 +41,6 @@ export function movedTo(project: Project, written: string, within?: string): { p
 export const TEMPLATE_EXTS = ['.j2', '.jinja', '.jinja2', '.tmpl', '.template', '.hbs', '.ejs', '.mustache'];
 /** True if the path is generated from a template next to it (`x.md` from `x.md.j2`). */
 export const fromTemplate = (project: Project, p: string) => TEMPLATE_EXTS.some((e) => project.exists(p + e));
+
+/** Folders of build output: a path into them may not exist until something is built. */
+export const GENERATED = new Set(['dist', 'build', 'out', 'coverage', 'node_modules', '.next', 'target', 'tmp', '.cache']);

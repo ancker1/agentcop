@@ -2,8 +2,8 @@
 // Run with: npm run docs
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { rules } from '../src/rules/index.ts';
-import type { Category, FileKind, Rule } from '../src/types.ts';
+import { officialRules, rules } from '../src/rules/index.ts';
+import type { Category, ConfigKind, FileKind, Rule } from '../src/types.ts';
 
 const KIND: Record<FileKind, string> = {
   instructions: 'instruction files',
@@ -13,8 +13,19 @@ const KIND: Record<FileKind, string> = {
   rule: 'Claude Code rules',
   'cursor-rule': 'Cursor rules',
 };
+const CONFIG_KIND: Record<ConfigKind, string> = {
+  settings: '`.claude/settings.json`',
+  mcp: '`.mcp.json`',
+  'plugin-hooks': 'plugin `hooks/hooks.json`',
+};
 /** Where a rule applies, for the docs. */
-const appliesTo = (r: Rule) => (r.check ? 'the whole project' : r.meta.kinds ? r.meta.kinds.map((k) => KIND[k]).join(', ') : 'every agent file');
+function appliesTo(r: Rule): string {
+  if (r.check) return 'the whole project';
+  const parts: string[] = [];
+  if (r.checkFile) parts.push(r.meta.kinds ? r.meta.kinds.map((k) => KIND[k]).join(', ') : 'every agent file');
+  if (r.checkConfig) parts.push(r.meta.configKinds ? r.meta.configKinds.map((k) => CONFIG_KIND[k]).join(', ') : Object.values(CONFIG_KIND).join(', '));
+  return parts.join('; ');
+}
 
 const CATEGORY: Record<Category, string> = {
   structure: 'Structure',
@@ -24,6 +35,7 @@ const CATEGORY: Record<Category, string> = {
   consistency: 'Consistency',
   style: 'Style',
   safety: 'Safety',
+  config: 'Settings, hooks and MCP',
 };
 
 const out: string[] = [
@@ -58,6 +70,14 @@ for (const cat of Object.keys(CATEGORY) as Category[]) {
     }
   }
 }
+
+out.push(
+  '## Official validators',
+  '',
+  'With `--official` (or `lint(root, { official: true })`), agentcop also runs these validators when they are installed, and reports their findings like its own. Set their severity or turn them off in the config as for any rule.',
+  '',
+);
+for (const r of officialRules) out.push(`### ${r.meta.id}`, '', r.meta.description, '', r.meta.rationale, '');
 
 const dir = join(import.meta.dirname, '..', 'docs');
 mkdirSync(dir, { recursive: true });
