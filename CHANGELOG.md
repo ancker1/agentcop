@@ -12,7 +12,7 @@
 - **Claude Code plugin**: lints each agent file as Claude edits it and hands the problems back, plus an `/agentcop` skill. Install with `/plugin marketplace add ancker1/agentcop`. The hook is also available on its own as `agentcop hook`.
 - Markdown is now parsed with `mdast-util-from-markdown` instead of regular expressions, so links with nested brackets, titles or parentheses, code blocks indented in lists, and code spans across lines are read as the tools read them. Reference definitions are checked only when a link uses them.
 - Glob patterns are matched with picomatch, which adds `[abc]` brackets. A leading `/` in `ignore` patterns now anchors to the root, as in `.gitignore`.
-- **Requires Node 22.18 or later** (Node 20 is end of life). CI tests Node 22, 24 and 26, and the GitHub Action runs on Node 26.
+- **Requires Node 22.18 or later** (Node 20 is end of life). CI tests Node 22, 24 and 26. The GitHub Action uses the runner's Node when it is 22.18 or later, and installs Node 22 otherwise.
 - New rule `unknown-disable-rule`: disable comments that name a rule that does not exist, with a suggestion for typos.
 - Disable comments shown in code blocks or inline code no longer take effect, and `agentcop-disable-file` disables the whole file.
 - Setting a rule to its default severity to pass options keeps each finding's own severity. Option values are checked against the type of their default.
