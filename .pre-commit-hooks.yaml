@@ -1,9 +1,9 @@
 - id: agentcop
   name: agentcop
-  description: Lint AI agent instructions (CLAUDE.md, AGENTS.md, skills, subagents, Cursor and Copilot rules) and agent config (Claude Code settings, MCP config).
+  description: Lint AI agent instructions (CLAUDE.md, AGENTS.md, skills, subagents, Cursor, Windsurf, Cline and Copilot files) and agent config (settings, MCP config, Gemini CLI commands).
   entry: agentcop
   language: node
   # Only the staged agent files are linted, so problems elsewhere in the repo don't block a commit.
-  files: (^|/)(CLAUDE(\.local)?\.md|AGENTS(\.override)?\.md|GEMINI\.md|SKILL\.md|\.cursorrules|\.windsurfrules|\.mcp\.json)$|(^|/)\.claude/(agents|commands|rules)/.+\.md$|(^|/)\.claude/settings(\.local)?\.json$|(^|/)\.cursor/(rules/.+\.mdc?|mcp\.json)$|(^|/)\.github/(copilot-instructions\.md|instructions/.+\.instructions\.md)$|(^|/)\.vscode/mcp\.json$|(^|/)\.gemini/settings\.json$|(^|/)\.codex/config\.toml$
+  files: (^|/)(CLAUDE(\.local)?\.md|AGENTS(\.override)?\.md|GEMINI\.md|SKILL\.md|\.cursorrules|\.windsurfrules|\.clinerules|\.mcp\.json)$|(^|/)\.claude/(agents|commands|rules)/.+\.md$|(^|/)\.claude/settings(\.local)?\.json$|(^|/)\.cursor/(rules/.+\.mdc?|mcp\.json)$|(^|/)\.github/(copilot-instructions\.md|instructions/.+\.instructions\.md|prompts/.+\.prompt\.md|agents/[^/]+\.agent\.md|chatmodes/[^/]+\.chatmode\.md)$|(^|/)\.(windsurf|devin)/rules/.+\.md$|(^|/)(\.clinerules|\.cline/rules)/[^/]+\.(md|markdown|txt)$|(^|/)\.vscode/mcp\.json$|(^|/)\.gemini/(settings\.json|commands/.+\.toml)$|(^|/)\.codex/config\.toml$
   require_serial: true
   minimum_pre_commit_version: '3.2.0'

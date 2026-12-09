@@ -4,14 +4,18 @@ export type Severity = 'error' | 'warn' | 'info';
 
 /**
  * What an agent file is, which decides how it is loaded and which rules apply.
- * - instructions: CLAUDE.md, AGENTS.md, GEMINI.md, copilot-instructions.md, .cursorrules, .windsurfrules
+ * - instructions: CLAUDE.md, AGENTS.md, GEMINI.md, copilot-instructions.md, .cursorrules, .windsurfrules, a .clinerules file
  * - skill: SKILL.md (Claude Code / Agent Skills)
  * - agent: subagent definitions (.claude/agents/*.md)
  * - command: slash commands (.claude/commands/*.md)
  * - rule: Claude Code rules (.claude/rules/*.md)
  * - cursor-rule: Cursor project rules (.cursor/rules/*.mdc)
+ * - copilot-prompt: VS Code prompt files (.github/prompts/*.prompt.md)
+ * - copilot-agent: Copilot custom agents (.github/agents/*.agent.md, and the older .github/chatmodes/*.chatmode.md)
+ * - windsurf-rule: Windsurf (Devin Desktop) rules (.windsurf/rules/*.md, .devin/rules/*.md)
+ * - cline-rule: Cline rules (.clinerules/*.md, .cline/rules/*.md)
  */
-export type FileKind = 'instructions' | 'skill' | 'agent' | 'command' | 'rule' | 'cursor-rule';
+export type FileKind = 'instructions' | 'skill' | 'agent' | 'command' | 'rule' | 'cursor-rule' | 'copilot-prompt' | 'copilot-agent' | 'windsurf-rule' | 'cline-rule';
 
 export type Category = 'structure' | 'triggering' | 'budget' | 'stale' | 'consistency' | 'style' | 'safety' | 'config';
 
@@ -22,9 +26,10 @@ export type Category = 'structure' | 'triggering' | 'budget' | 'stale' | 'consis
  * - plugin-hooks: hooks/hooks.json in a Claude Code plugin
  * - cursor-mcp, vscode-mcp: .cursor/mcp.json and .vscode/mcp.json (MCP servers)
  * - gemini-settings: .gemini/settings.json (Gemini CLI settings, including MCP servers)
- * - codex-config: .codex/config.toml (Codex settings, including MCP servers), the one TOML file
+ * - codex-config: .codex/config.toml (Codex settings, including MCP servers), in TOML
+ * - gemini-command: TOML files under .gemini/commands/ (Gemini CLI custom commands)
  */
-export type ConfigKind = 'settings' | 'mcp' | 'plugin-hooks' | 'cursor-mcp' | 'vscode-mcp' | 'gemini-settings' | 'codex-config';
+export type ConfigKind = 'settings' | 'mcp' | 'plugin-hooks' | 'cursor-mcp' | 'vscode-mcp' | 'gemini-settings' | 'codex-config' | 'gemini-command';
 
 export interface ConfigFile {
   /** Path relative to the project root, with forward slashes. */

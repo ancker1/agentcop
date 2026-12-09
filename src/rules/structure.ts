@@ -2,11 +2,11 @@ import { dirName, fileDir } from '../project.ts';
 import { frontLine, frontString, offsetOf } from '../parse.ts';
 import { disableComments } from '../suppress.ts';
 import { closest } from '../text.ts';
-import { ALIASES, BOOLEANS, BUILTIN_TOOLS, ENUMS, KNOWN_FIELDS, KNOWN_TOOLS, MODEL_ALIASES, TOOL_FIELDS } from '../data/vendors.ts';
+import { ALIASES, BOOLEANS, BUILTIN_TOOLS, DEPRECATED_FIELDS, ENUMS, KNOWN_FIELDS, KNOWN_TOOLS, MODEL_ALIASES, TOOL_FIELDS } from '../data/vendors.ts';
 import type { AgentFile, FileKind, Fix, Rule } from '../types.ts';
 
 /** Descriptive metadata people add by habit. Ignored, but harmless. */
-const HARMLESS = new Set(['version', 'author', 'authors', 'tags', 'category', 'keywords', 'homepage', 'repository', 'title']);
+const HARMLESS = new Set(['version', 'author', 'authors', 'tags', 'category', 'keywords', 'homepage', 'repository', 'title', 'description']);
 
 const KIND_LABEL: Record<FileKind, string> = {
   instructions: 'instructions',
@@ -15,6 +15,10 @@ const KIND_LABEL: Record<FileKind, string> = {
   command: 'command',
   rule: 'rule',
   'cursor-rule': 'Cursor rule',
+  'copilot-prompt': 'prompt file',
+  'copilot-agent': 'custom agent',
+  'windsurf-rule': 'Windsurf rule',
+  'cline-rule': 'Cline rule',
 };
 
 export const frontmatterSyntax: Rule = {
@@ -71,7 +75,20 @@ export const unknownFrontmatterField: Rule = {
     for (const key of Object.keys(data)) {
       if (known.includes(key) || allow.has(key)) continue;
       const line = frontLine(f, key);
-      const guess = ALIASES[f.kind]?.[key] ?? closest(key, known);
+      const deprecated = Object.hasOwn(DEPRECATED_FIELDS[f.kind] ?? {}, key) ? DEPRECATED_FIELDS[f.kind]![key] : undefined;
+      if (deprecated) {
+        const rename = deprecated.rename && !(deprecated.rename in data) ? deprecated.rename : undefined;
+        const start = offsetOf(f, line);
+        report({
+          file: f.path,
+          line,
+          severity: 'info',
+          message: `\`${key}\` ${deprecated.message}.${deprecated.rename && !rename ? ` \`${deprecated.rename}\` is set too, so \`${key}\` is ignored; remove it.` : ''}`,
+          fix: rename && f.lines[line - 1]!.startsWith(key) ? { start, end: start + key.length, text: rename } : undefined,
+        });
+        continue;
+      }
+      const guess = (Object.hasOwn(ALIASES[f.kind] ?? {}, key) ? ALIASES[f.kind]![key] : undefined) ?? closest(key, known);
       const harmless = !guess && HARMLESS.has(key);
       let message = `Unknown ${KIND_LABEL[f.kind]} field \`${key}\`; it is silently ignored.`;
       if (guess) message += ` Did you mean \`${guess}\`?`;
@@ -129,12 +146,18 @@ export const requiredFields: Rule = {
     id: 'required-fields',
     category: 'structure',
     severity: 'error',
-    description: 'Subagents need `name` and `description`.',
-    rationale: 'Claude Code does not load a subagent without both fields, and it uses `description` to decide when to delegate to it.',
+    description: 'Subagents need `name` and `description`; Copilot custom agents need `description`.',
+    rationale: 'Claude Code does not load a subagent without both fields, and it uses `description` to decide when to delegate to it. GitHub Copilot requires `description` in a custom agent (`.github/agents/*.agent.md`) and reports the file as invalid without it.',
     example: '---\nname: reviewer\n---\nYou review code.',
-    kinds: ['agent'],
+    kinds: ['agent', 'copilot-agent'],
   },
   checkFile({ file: f, report }) {
+    if (f.kind === 'copilot-agent') {
+      if (f.frontmatter?.error && !f.frontmatter.data) return;
+      const v = f.frontmatter?.data ? frontString(f, 'description') : undefined;
+      if (!v || !v.trim()) report({ file: f.path, line: 1, message: 'Custom agent is missing `description`, which GitHub Copilot requires. Say what the agent does and when to use it.' });
+      return;
+    }
     if (!f.frontmatter?.data) return;
     for (const key of ['name', 'description']) {
       const v = frontString(f, key);

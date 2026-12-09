@@ -14,7 +14,11 @@ export const CONFIG_KINDS: Record<ConfigKind, { label: string; tool: string }> =
   'vscode-mcp': { label: '`.vscode/mcp.json`', tool: 'VS Code' },
   'gemini-settings': { label: '`.gemini/settings.json`', tool: 'Gemini CLI' },
   'codex-config': { label: '`.codex/config.toml`', tool: 'Codex' },
+  'gemini-command': { label: 'Gemini CLI commands (`.gemini/commands/*.toml`)', tool: 'Gemini CLI' },
 };
+
+/** The config files written in TOML; the rest are JSON. */
+export const isToml = (kind: ConfigKind) => kind === 'codex-config' || kind === 'gemini-command';
 
 /** Decide what kind of config file a path is, or null if it is not one. */
 export function classifyConfig(path: string, root?: string): ConfigKind | null {
@@ -25,6 +29,7 @@ export function classifyConfig(path: string, root?: string): ConfigKind | null {
   if (/(^|\/)\.vscode\/mcp\.json$/.test(p)) return 'vscode-mcp';
   if (/(^|\/)\.gemini\/settings\.json$/.test(p)) return 'gemini-settings';
   if (/(^|\/)\.codex\/config\.toml$/.test(p)) return 'codex-config';
+  if (/(^|\/)\.gemini\/commands\/.+\.toml$/.test(p)) return 'gemini-command';
   const m = /^(?:(.*)\/)?hooks\/hooks\.json$/.exec(p);
   if (m && root && existsSync(join(root, m[1] ?? '', '.claude-plugin', 'plugin.json'))) return 'plugin-hooks';
   return null;
@@ -64,6 +69,8 @@ const baseDirOf = (path: string, kind: ConfigKind): string => {
   const dir = posix.dirname(path);
   const up = (d: string) => (d === '.' ? '' : d);
   if (kind === 'mcp') return up(dir);
+  // A command can sit in a subfolder: .gemini/commands/git/commit.toml.
+  if (kind === 'gemini-command') return /^(?:(.*)\/)?\.gemini\/commands\//.exec(path)?.[1] ?? '';
   // The folder holding .claude/ (or .cursor/, .vscode/, .gemini/, .codex/), or the plugin holding hooks/.
   return up(posix.dirname(dir));
 };
@@ -80,7 +87,7 @@ export function makeConfigFile(path: string, absPath: string, kind: ConfigKind, 
   };
 
   const base = { path, absPath, kind, text, lines, shared: !/settings\.local\.json$/.test(path), baseDir: baseDirOf(path, kind) };
-  if (kind === 'codex-config') return { ...base, ...parseTomlConfig(text, lines) };
+  if (isToml(kind)) return { ...base, ...parseTomlConfig(text, lines) };
 
   const lenient = stripJsonc(text);
   let data: unknown;

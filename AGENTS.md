@@ -1,6 +1,6 @@
 # agentcop
 
-A linter for AI agent instruction files (CLAUDE.md, AGENTS.md, skills, subagents, Cursor and Copilot rules) and agent config: Claude Code's settings and plugin hooks, and the MCP config of Claude Code (`.mcp.json`), Cursor, VS Code, Gemini CLI and Codex (`.codex/config.toml`, the one TOML file). TypeScript on Node 22.18 or later. Runtime dependencies: `yaml`, `picomatch`, `mdast-util-from-markdown` and `smol-toml`; add another only when there is no small way around it.
+A linter for AI agent instruction files (CLAUDE.md, AGENTS.md, skills, subagents, Cursor, Windsurf and Cline rules, Copilot instructions, prompt files and custom agents) and agent config: the settings of Claude Code, Codex (`.codex/config.toml`) and Gemini CLI, Claude Code's plugin hooks, Gemini CLI commands (`.gemini/commands/*.toml`), and the MCP config of Claude Code (`.mcp.json`), Cursor, VS Code, Gemini CLI and Codex. Codex config and Gemini commands are TOML; the rest is JSON. TypeScript on Node 22.18 or later. Runtime dependencies: `yaml`, `picomatch`, `mdast-util-from-markdown` and `smol-toml`; add another only when there is no small way around it.
 
 ## Commands
 
@@ -8,13 +8,15 @@ A linter for AI agent instruction files (CLAUDE.md, AGENTS.md, skills, subagents
 - `npm run typecheck` must pass. The project uses strict mode, `noUncheckedIndexedAccess` and `noUnusedLocals`.
 - `npm run docs` regenerates `docs/rules.md` from rule metadata. Run it whenever a rule's text, options or kinds change; CI fails if it is out of date.
 - `node src/cli.ts examples/messy-repo` runs the CLI from source without building.
+- `node scripts/corpus.ts` lints the pinned corpus of real repos (`scripts/corpus/repos.json`) and diffs the findings with `scripts/corpus/baseline.tsv`. Run it after changing a rule, review every new and gone finding, then rerun with `--update` and commit the baseline.
+- `node scripts/check-upstream.ts` compares `src/data/vendors.ts` with the tools' docs and schemas (the manually run `upstream` workflow does the same).
 
 ## Layout
 
-- `src/project.ts` finds and classifies agent files and builds the path index; `src/configfile.ts` classifies and parses the config files (JSON, and TOML for Codex), with source positions, and names the tool that reads each kind (`CONFIG_KINDS`); `src/parse.ts` and `src/markdown.ts` parse frontmatter and Markdown.
+- `src/project.ts` finds and classifies agent files and builds the path index; `src/configfile.ts` classifies and parses the config files (JSON, and TOML for Codex config and Gemini commands), with source positions, and names the tool that reads each kind (`CONFIG_KINDS`; `isToml` says which are TOML); `src/parse.ts` and `src/markdown.ts` parse frontmatter and Markdown.
 - `src/lint.ts` runs rules, applies fixes and handles disable comments (parsed in `src/suppress.ts`). `src/config.ts` loads and validates config.
 - `src/rules/` holds the rules, one file per topic (structure, triggering, budget, links, paths, commands, scope, consistency, style, safety, config, packaging). `src/rules/official.ts` wraps the external validators that `--official` runs; they are not in the default rule list. `src/rules/references.ts` has helpers shared by the reference rules. Register new rules in `src/rules/index.ts`.
-- `src/data/` holds what other tools accept: frontmatter fields, tool names, models, hook events, permission modes, MCP transports, package manager commands. Update the "Last verified" line when you check them against upstream docs.
+- `src/data/` holds what other tools accept: frontmatter fields, tool names, models, hook events, permission modes, MCP transports, package manager commands. Update the "Last verified" line when you check them against upstream docs; `scripts/check-upstream.ts` finds what changed.
 - `src/formatters.ts` writes the text, JSON and SARIF output; `src/hook.ts` is the Claude Code hook behind `agentcop hook`; `src/lsp.ts` is the language server behind `agentcop lsp`.
 - `editors/vscode/` is a VS Code client for the language server. It is not built or tested in CI; its pinned agentcop version must match `package.json` (a test checks this).
 - `plugin/` is the Claude Code plugin; `.claude-plugin/marketplace.json` lists it. `node scripts/make-icon.ts` redraws its icon. Its pinned version must match `package.json` (a test checks this).

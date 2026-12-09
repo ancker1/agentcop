@@ -3,7 +3,13 @@ import { proseLines } from '../parse.ts';
 import { estimateTokens, formatTokens } from '../text.ts';
 import { posix } from 'node:path';
 import { unitOf } from '../project.ts';
-import type { AgentFile, Rule } from '../types.ts';
+import type { AgentFile, FileKind, Rule } from '../types.ts';
+
+/** Documented size limits, in characters, of the whole file or its body. */
+const HARD_LIMITS: Partial<Record<FileKind, { chars: number; body?: boolean; message: string }>> = {
+  'windsurf-rule': { chars: 12_000, message: 'Windsurf limits a workspace rule file to 12,000.' },
+  'copilot-agent': { chars: 30_000, body: true, message: 'GitHub Copilot limits a custom agent\'s prompt to 30,000.' },
+};
 
 export const fileTokenBudget: Rule = {
   meta: {
@@ -12,7 +18,7 @@ export const fileTokenBudget: Rule = {
     severity: 'warn',
     description: 'Each agent file stays within a token budget for its kind.',
     rationale:
-      'Long instruction files cost tokens on every request and bury the rules that matter. Anthropic recommends keeping a SKILL.md body under 500 lines and moving detail into files the skill links to, which are read only when needed. Token counts are estimates (about four characters per token).',
+      'Long instruction files cost tokens on every request and bury the rules that matter. Anthropic recommends keeping a SKILL.md body under 500 lines and moving detail into files the skill links to, which are read only when needed. Token counts are estimates (about four characters per token). Two tools set hard limits, reported whatever the budget: Windsurf reads at most 12,000 characters of a workspace rule file, and GitHub Copilot at most 30,000 characters of a custom agent\'s prompt.',
     defaults: {
       instructions: 2500,
       skill: 8000,
@@ -20,10 +26,20 @@ export const fileTokenBudget: Rule = {
       command: 2500,
       rule: 1500,
       'cursor-rule': 1500,
+      'copilot-prompt': 2500,
+      'copilot-agent': 7500,
+      'windsurf-rule': 3000,
+      'cline-rule': 1500,
       skillMaxLines: 500,
     },
   },
   checkFile({ file: f, report, options }) {
+    const limit = HARD_LIMITS[f.kind];
+    const chars = limit && (limit.body ? f.body : f.text).length;
+    if (limit && chars! > limit.chars) {
+      report({ file: f.path, line: 1, message: `${chars!.toLocaleString('en-US')} characters; ${limit.message} Trim it or split it.` });
+      return;
+    }
     const max = options[f.kind] as number | undefined;
     const tokens = estimateTokens(f.body);
     if (max && tokens > max) {

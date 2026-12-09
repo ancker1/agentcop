@@ -72,3 +72,25 @@ describe('scope-matches-nothing (regressions from real repos)', () => {
     expect(check('scope-matches-nothing', { '.claude/rules/a.md': '---\npaths:\n  - "{a,b}/**/*.{ts,js}"\n---\nx\n', 'a/b/c/x.ts': '' })).toEqual([]);
   });
 });
+
+describe('scope-matches-nothing (Windsurf and Cline)', () => {
+  const src = { 'src/api/users.ts': 'x', 'src/api/users.test.ts': 'x' };
+  it('reports Windsurf globs and Cline paths that match nothing', () => {
+    const f = check('scope-matches-nothing', {
+      ...src,
+      '.windsurf/rules/a.md': '---\ntrigger: glob\nglobs: "app/**/*.ts"\n---\nUse Zod.\n',
+      '.clinerules/b.md': '---\npaths:\n  - "server/**"\n---\nValidate bodies.\n',
+    });
+    expect(f.map((x) => x.file).sort()).toEqual(['.clinerules/b.md', '.windsurf/rules/a.md']);
+  });
+  it('accepts patterns that match, at any depth for Windsurf', () => {
+    const f = check('scope-matches-nothing', {
+      ...src,
+      '.windsurf/rules/a.md': '---\ntrigger: glob\nglobs: "*.test.ts"\n---\nUse Vitest.\n',
+      '.clinerules/b.md': '---\npaths:\n  - "src/api/**"\n---\nValidate bodies.\n',
+      // Globs only count with trigger: glob.
+      '.windsurf/rules/c.md': '---\ntrigger: manual\nglobs: "nothing/**"\n---\nRelease.\n',
+    });
+    expect(f).toEqual([]);
+  });
+});

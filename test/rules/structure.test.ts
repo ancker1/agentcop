@@ -173,3 +173,52 @@ describe('legacy-cursorrules', () => {
     expect(check('legacy-cursorrules', { '.cursor/rules/style.mdc': '---\nalwaysApply: true\n---\nUse tabs.\n', 'AGENTS.md': 'Use tabs.\n' })).toEqual([]);
   });
 });
+
+describe('frontmatter of other tools\' files', () => {
+  it('flags unknown fields in Copilot, Windsurf and Cline files, with the field meant', () => {
+    const f = check('unknown-frontmatter-field', {
+      '.github/agents/a.agent.md': skill('description: Plans work\nmcpServers: {}'),
+      '.github/prompts/b.prompt.md': skill('description: Review\nallowed-tools: [search]'),
+      '.windsurf/rules/c.md': skill('trigger: glob\nglob: "*.ts"'),
+      '.clinerules/d.md': skill('globs:\n  - "src/**"'),
+    });
+    expect(f.map((x) => `${x.file} ${x.message}`)).toEqual([
+      expect.stringMatching(/^\.clinerules\/d\.md .*`paths`/),
+      expect.stringMatching(/^\.github\/agents\/a\.agent\.md .*`mcp-servers`/),
+      expect.stringMatching(/^\.github\/prompts\/b\.prompt\.md .*`tools`/),
+      expect.stringMatching(/^\.windsurf\/rules\/c\.md .*`globs`/),
+    ]);
+  });
+  it('notes the renamed prompt-file `mode` and fixes it', () => {
+    const files = { '.github/prompts/r.prompt.md': skill('mode: agent\ndescription: Review') };
+    const f = check('unknown-frontmatter-field', files);
+    expect(f[0]).toMatchObject({ severity: 'info', message: expect.stringMatching(/renamed to `agent`/) });
+    expect(fixed('unknown-frontmatter-field', files, '.github/prompts/r.prompt.md')).toMatch(/^---\nagent: agent\n/);
+  });
+  it('notes the retired `infer` of custom agents', () => {
+    expect(check('unknown-frontmatter-field', { '.github/agents/a.agent.md': skill('description: Plans work\ninfer: false') })[0]!.message).toMatch(/retired/);
+  });
+  it('accepts the documented fields', () => {
+    const files = {
+      '.github/agents/a.agent.md': skill('name: planner\ndescription: Plans work\ntools: [read, search]\ntarget: vscode\nhandoffs:\n  - label: Build\n    agent: builder\n    prompt: Build it\nmcp-servers: {}\nuser-invocable: true'),
+      '.github/prompts/b.prompt.md': skill('description: Review\nagent: ask\nmodel: GPT-5\nargument-hint: file'),
+      '.windsurf/rules/c.md': skill('trigger: glob\nglobs: "*.ts"\ndescription: TS rules'),
+      '.clinerules/d.md': skill('paths:\n  - "src/**"'),
+    };
+    expect(check('unknown-frontmatter-field', files)).toEqual([]);
+    expect(check('invalid-field-value', files)).toEqual([]);
+  });
+  it('checks Windsurf triggers and custom agent targets', () => {
+    const f = check('invalid-field-value', { '.windsurf/rules/c.md': skill('trigger: Always_On'), '.github/agents/a.agent.md': skill('description: Plans\ntarget: github') });
+    expect(f.map((x) => x.message)).toEqual([expect.stringMatching(/`target: github`/), expect.stringMatching(/Use `always_on`/)]);
+  });
+});
+
+describe('required-fields (Copilot custom agents)', () => {
+  it('requires a description', () => {
+    expect(check('required-fields', { '.github/agents/a.agent.md': skill('name: planner'), '.github/agents/b.agent.md': 'Plan the work.\n' })).toHaveLength(2);
+  });
+  it('accepts a description without a name', () => {
+    expect(check('required-fields', { '.github/agents/a.agent.md': skill('description: Plans multi-step work') })).toEqual([]);
+  });
+});

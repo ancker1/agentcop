@@ -103,13 +103,33 @@ describe('permission-rule', () => {
       expect.stringMatching(/^error .*:8 .*`read`.*protects nothing.*`Read`/),
     ]);
   });
-  it('warns when shared settings allow every shell command or skip permission prompts', () => {
+  it('warns when shared settings allow every shell command, and that bypassPermissions has no effect in project settings', () => {
     const v = { permissions: { allow: ['Bash'], defaultMode: 'bypassPermissions' } };
-    expect(msgs('permission-rule', settings(v))).toEqual([expect.stringMatching(/^warn .*any shell command/), expect.stringMatching(/^warn .*bypassPermissions/)]);
+    expect(msgs('permission-rule', settings(v))).toEqual([expect.stringMatching(/^warn .*any shell command/), expect.stringMatching(/^warn .*bypassPermissions` has no effect.*before 2\.1\.257/)]);
   });
-  it('leaves personal settings alone', () => {
-    const v = { permissions: { allow: ['Bash(*)'], defaultMode: 'bypassPermissions' } };
-    expect(check('permission-rule', { '.claude/settings.local.json': json(v) })).toEqual([]);
+  it('leaves broad grants in personal settings alone, but notes a defaultMode that has no effect there', () => {
+    expect(check('permission-rule', { '.claude/settings.local.json': json({ permissions: { allow: ['Bash(*)'], defaultMode: 'acceptEdits' } }) })).toEqual([]);
+    const f = check('permission-rule', { '.claude/settings.local.json': json({ permissions: { defaultMode: 'auto' } }) });
+    expect(f.map((x) => x.message)).toEqual([expect.stringMatching(/^`defaultMode: auto` has no effect in project or local settings\. Set it in `~\/\.claude\/settings\.json`, or start Claude Code with `--permission-mode auto`\.$/)]);
+  });
+  it('reports path rules for tools Claude Code does not check paths for', () => {
+    const v = { permissions: { allow: ['Write(docs/**)', 'Edit(*)', 'Glob'], deny: ['Grep(secrets/**)'] } };
+    expect(msgs('permission-rule', settings(v))).toEqual([
+      expect.stringMatching(/^warn .*:4 `Write\(docs\/\*\*\)` never matches.*Use `Edit\(docs\/\*\*\)`/),
+      expect.stringMatching(/^error .*:9 `Grep\(secrets\/\*\*\)` never matches.*protects nothing.*Use `Read\(secrets\/\*\*\)`/),
+    ]);
+  });
+  it('reports MCP rules with parentheses and rules on a main field', () => {
+    const v = { permissions: { deny: ['mcp__github__create_issue(repo:x)', 'Bash(command:rm *)', 'Agent(model:opus)', 'WebFetch(domain:example.com)'] } };
+    expect(msgs('permission-rule', settings(v))).toEqual([expect.stringMatching(/skips `mcp__` rules with parentheses/), expect.stringMatching(/ignores `Bash\(command:rm \*\)`.*`Bash\(rm \*\)`/)]);
+  });
+  it('reports rules another list overrules, since deny is checked before ask and ask before allow', () => {
+    const v = { permissions: { allow: ['Bash(git push:*)', 'Read(src/**)', 'Bash(npm test)'], ask: ['Bash(npm test)'], deny: ['Bash(git push *)', 'Read'] } };
+    expect(msgs('permission-rule', settings(v))).toEqual([
+      expect.stringMatching(/:4 `Bash\(git push \*\)` is also in `deny`.*never applies/),
+      expect.stringMatching(/:5 `Read` in `deny` covers every use of `Read`/),
+      expect.stringMatching(/:6 `Bash\(npm test\)` is also in `ask`.*Claude still asks/),
+    ]);
   });
   it('reports a defaultMode it does not know', () => {
     expect(msgs('permission-rule', settings({ permissions: { defaultMode: 'acceptEdit' } }))).toEqual([expect.stringMatching(/^error .*`acceptEdit`.*`acceptEdits`/)]);
@@ -229,5 +249,84 @@ describe('MCP config of other tools', () => {
   it('reports secrets in other tools\' MCP config', () => {
     const token = 'ghp_' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8';
     expect(check('secret', { '.cursor/mcp.json': json({ mcpServers: { gh: { command: 'x', env: { GITHUB_TOKEN: token } } } }), '.codex/config.toml': `[mcp_servers.gh]\ncommand = "x"\nenv = { GITHUB_TOKEN = "${token}" }\n` }).map((f) => f.file)).toEqual(['.codex/config.toml', '.cursor/mcp.json']);
+  });
+});
+
+describe('gemini-command', () => {
+  it('reports a command without a prompt, unknown keys, unclosed blocks and missing files', () => {
+    const f = msgs('gemini-command', {
+      '.gemini/commands/a.toml': 'description = "No prompt"\n',
+      '.gemini/commands/git/b.toml': 'descripton = "Typo"\nprompt = "Review: !{git diff --staged"\n',
+      '.gemini/commands/c.toml': 'prompt = """\nFollow @{docs/style.md} and @{README.md}.\n"""\n',
+      'README.md': '# x\n',
+    });
+    expect(f).toEqual([
+      expect.stringMatching(/^error \.gemini\/commands\/a\.toml:1 This command has no `prompt`/),
+      expect.stringMatching(/^warn \.gemini\/commands\/c\.toml:2 `@\{docs\/style\.md\}` does not exist/),
+      expect.stringMatching(/^warn \.gemini\/commands\/git\/b\.toml:1 .*Did you mean `description`/),
+      expect.stringMatching(/^error \.gemini\/commands\/git\/b\.toml:2 `!\{` is never closed/),
+    ]);
+  });
+  it('accepts a well-formed command with nested braces, placeholders and existing files', () => {
+    const f = check('gemini-command', {
+      '.gemini/commands/review.toml': 'description = "Review"\nprompt = """\nStyle: @{docs/style.md}\nDiff: !{git log --format="%H {x}" -1}\nArgs: {{args}} @{{{args}}}\n"""\n',
+      'docs/style.md': '# Style\n',
+    });
+    expect(f).toEqual([]);
+  });
+  it('reports TOML errors through config-syntax', () => {
+    expect(check('config-syntax', { '.gemini/commands/x.toml': 'prompt = "unclosed\n' })[0]!.message).toMatch(/not valid TOML.*Gemini CLI/);
+  });
+});
+
+describe('unknown-setting', () => {
+  it('reports typos, global options, deprecated and unknown keys in Claude Code settings', () => {
+    const v = { permisions: { allow: ['Read'] }, autoConnectIde: true, includeCoAuthoredBy: false, myTeamFlag: 1, permissions: { defaultmode: 'plan' }, model: 'opus' };
+    expect(msgs('unknown-setting', settings(v))).toEqual([
+      expect.stringMatching(/^warn .*:2 `permisions` is not a Claude Code setting.*`permissions`/),
+      expect.stringMatching(/^warn .*:7 `autoConnectIde` belongs in `~\/\.claude\.json`/),
+      expect.stringMatching(/^info .*:8 `includeCoAuthoredBy` is deprecated; use `attribution`/),
+      expect.stringMatching(/^info .*:9 `myTeamFlag` is not a Claude Code setting\. If it is a typo, fix it: Claude Code ignores keys it does not know\.$/),
+      expect.stringMatching(/^warn .*:11 `permissions\.defaultmode` .*`defaultMode`/),
+    ]);
+  });
+  it('reports Codex keys a project config cannot set, and unknown keys', () => {
+    const f = msgs('unknown-setting', { '.codex/config.toml': 'model = "gpt-5"\nmodel_provider = "azure"\nsandbox_mod = "read-only"\n' });
+    expect(f).toEqual([expect.stringMatching(/^warn .*:2 Codex ignores `model_provider` in a project/), expect.stringMatching(/^warn .*:3 `sandbox_mod` .*`sandbox_mode`/)]);
+  });
+  it('reports flat Gemini CLI settings and unknown keys in a section', () => {
+    const f = msgs('unknown-setting', { '.gemini/settings.json': json({ theme: 'GitHub', ui: { hideBaner: true }, mcpServers: {} }) });
+    expect(f).toEqual([expect.stringMatching(/^warn .*:2 .*flat settings format.*"ui": \{ "theme"/), expect.stringMatching(/^warn .*:4 `ui\.hideBaner` .*`hideBanner`/)]);
+  });
+  it('accepts real settings of all three tools', () => {
+    const files = {
+      ...settings({ $schema: 'https://json.schemastore.org/claude-code-settings.json', permissions: { allow: ['Read'], defaultMode: 'plan' }, env: { X: '1' }, hooks: {}, statusLine: { type: 'command', command: 'echo' } }),
+      '.codex/config.toml': 'model = "gpt-5"\napproval_policy = "on-request"\n[mcp_servers.docs]\ncommand = "npx"\n',
+      '.gemini/settings.json': json({ ui: { theme: 'GitHub' }, general: { vimMode: true }, mcpServers: {} }),
+    };
+    expect(check('unknown-setting', files)).toEqual([]);
+  });
+});
+
+describe('invalid-setting-value', () => {
+  it('reports Codex values that stop it at startup', () => {
+    const f = msgs('invalid-setting-value', { '.codex/config.toml': 'sandbox_mode = "workspace_write"\napproval_policy = "untrusted"\nmodel_verbosity = "high"\n' });
+    expect(f).toEqual([expect.stringMatching(/^error .*:1 .*`"workspace-write"`/), expect.stringMatching(/^error .*:2 .*no longer supported/)]);
+  });
+  it('notes the deprecated on-failure policy', () => {
+    expect(check('invalid-setting-value', { '.codex/config.toml': 'approval_policy = "on-failure"\n' })[0]!.severity).toBe('info');
+  });
+  it('reports a status line without type command, bad disable values and missing command scripts', () => {
+    const v = { statusLine: { type: 'script', command: '.claude/statusline.sh' }, apiKeyHelper: './scripts/key.sh', permissions: { disableBypassPermissionsMode: true } };
+    expect(msgs('invalid-setting-value', settings(v))).toEqual([
+      expect.stringMatching(/^error .*:3 `statusLine` needs `"type": "command"`, not `"script"`/),
+      expect.stringMatching(/^warn .*:4 `statusLine\.command` runs `\.claude\/statusline\.sh`, which does not exist/),
+      expect.stringMatching(/^warn .*:6 `apiKeyHelper` runs `scripts\/key\.sh`/),
+      expect.stringMatching(/^error .*:8 `disableBypassPermissionsMode` accepts only `"disable"`/),
+    ]);
+  });
+  it('accepts valid values and scripts that exist', () => {
+    const v = { statusLine: { type: 'command', command: '"$CLAUDE_PROJECT_DIR"/.claude/statusline.sh' }, permissions: { disableBypassPermissionsMode: 'disable' } };
+    expect(check('invalid-setting-value', { ...settings(v), '.claude/statusline.sh': 'echo hi\n', '.codex/config.toml': 'sandbox_mode = "workspace-write"\n' })).toEqual([]);
   });
 });

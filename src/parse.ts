@@ -76,7 +76,7 @@ export function parseFrontmatter(lines: string[], lenient = false): Frontmatter 
 export function makeFile(path: string, absPath: string, kind: FileKind, text: string): AgentFile {
   const normalized = text.replace(/\r\n/g, '\n');
   const lines = normalized.split('\n');
-  const frontmatter = parseFrontmatter(lines, kind === 'cursor-rule');
+  const frontmatter = parseFrontmatter(lines, kind === 'cursor-rule' || kind === 'windsurf-rule');
   const bodyStart = frontmatter ? (frontmatter.endLine === -1 ? lines.length : frontmatter.endLine) : 0;
   const body = lines.slice(bodyStart).join('\n');
   const offsets = lineOffsets(normalized);

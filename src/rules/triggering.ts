@@ -134,3 +134,56 @@ export const cursorRuleActivation: Rule = {
     }
   },
 };
+
+export const windsurfRuleActivation: Rule = {
+  meta: {
+    id: 'windsurf-rule-activation',
+    category: 'triggering',
+    severity: 'warn',
+    description: 'A Windsurf rule with `trigger: glob` needs `globs`, and one with `trigger: model_decision` needs a `description`.',
+    rationale:
+      'Windsurf (now Devin Desktop) applies a rule in `.windsurf/rules/` or `.devin/rules/` by its `trigger`: `always_on` loads it everywhere, `glob` when a file matching `globs` is in play, `model_decision` when the model judges it relevant from its `description` alone, and `manual` only when someone @-mentions it. A `glob` rule without `globs`, or a `model_decision` rule without a `description`, never loads on its own.',
+    example: '---\ntrigger: model_decision\n---\nUse the design tokens in src/theme.',
+    kinds: ['windsurf-rule'],
+  },
+  checkFile({ file: f, report }) {
+    const d = f.frontmatter?.data;
+    if (!d) return;
+    const trigger = d['trigger'];
+    const globs = d['globs'];
+    const hasGlobs = Array.isArray(globs) ? globs.length > 0 : typeof globs === 'string' && globs.trim() !== '';
+    const hasDesc = typeof d['description'] === 'string' && d['description'].trim() !== '';
+    if (trigger === 'glob' && !hasGlobs) {
+      report({ file: f.path, line: frontLine(f, 'trigger'), message: 'This rule has `trigger: glob` but no `globs`, so Windsurf never applies it. Add the file patterns it is for.' });
+    } else if (trigger === 'model_decision' && !hasDesc) {
+      report({ file: f.path, line: frontLine(f, 'trigger'), message: 'This rule has `trigger: model_decision` but no `description`. Windsurf shows the model only the description when deciding, so the rule is never picked. Say when it applies.' });
+    } else if (hasGlobs && typeof trigger === 'string' && trigger !== 'glob') {
+      report({ file: f.path, line: frontLine(f, 'globs'), severity: 'info', message: `\`globs\` is used only with \`trigger: glob\`; with \`trigger: ${trigger}\` it has no effect.` });
+    }
+  },
+};
+
+export const clineRulePaths: Rule = {
+  meta: {
+    id: 'cline-rule-paths',
+    category: 'triggering',
+    severity: 'warn',
+    description: 'A Cline rule\'s `paths` must be a non-empty list of patterns.',
+    rationale:
+      'Cline loads a rule in `.clinerules/` only when the files in play match its `paths`, and loads it always when there is no `paths`. It reads `paths` only as a YAML list: a single string is ignored and the rule is active everywhere, which is easy to miss. An empty list means the rule never loads.',
+    example: '---\npaths: "src/api/**"\n---\nValidate every request body.',
+    kinds: ['cline-rule'],
+  },
+  checkFile({ file: f, report }) {
+    const d = f.frontmatter?.data;
+    if (!d || d['paths'] === undefined) return;
+    const paths = d['paths'];
+    const line = frontLine(f, 'paths');
+    if (Array.isArray(paths)) {
+      if (paths.length === 0) report({ file: f.path, line, message: '`paths` is an empty list, so Cline never loads this rule. Add patterns, or remove `paths` to load it everywhere.' });
+    } else {
+      const example = typeof paths === 'string' && paths.trim() ? `, such as:\n  paths:\n    - "${paths.trim()}"` : '.';
+      report({ file: f.path, line, message: `Cline reads \`paths\` only as a list, so it ignores this value and loads the rule everywhere. Write it as a YAML list${example}` });
+    }
+  },
+};

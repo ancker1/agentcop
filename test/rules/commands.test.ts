@@ -72,6 +72,11 @@ describe('package-manager-mismatch (regressions from real repos)', () => {
 describe('unknown-script (regressions from real repos)', () => {
   const pkg = (scripts: Record<string, string>) => JSON.stringify({ scripts });
 
+  it('treats an all-caps script name as a placeholder (cline)', () => {
+    const files = { 'package.json': pkg({ build: 'tsc' }), '.clinerules/general.md': 'Use bun: emit `bun run X` and `npm run SCRIPT_NAME`, never `npm run lnt`.\n' };
+    expect(check('unknown-script', files).map((f) => f.message)).toEqual([expect.stringMatching(/`lnt`/)]);
+  });
+
   it('does not treat binaries or files as scripts', () => {
     const files = {
       'package.json': '{"scripts":{"test":"vitest"},"devDependencies":{"some-cli":"1"}}',

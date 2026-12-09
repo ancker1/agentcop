@@ -12,13 +12,13 @@ export const SKIP_DIRS = new Set([
 /** Test data: agent files in here are inputs to tests, not instructions. They still count when checking paths. */
 const FIXTURE_DIRS = new Set(['fixtures', '__fixtures__', 'testdata', 'test-data', '__snapshots__']);
 // .agents/skills is the shared, tool-neutral skills folder; .claude/skills is often a symlink to it.
-const HIDDEN_ALLOWED = new Set(['.claude', '.cursor', '.github', '.claude-plugin', '.agents']);
+const HIDDEN_ALLOWED = new Set(['.claude', '.cursor', '.github', '.claude-plugin', '.agents', '.windsurf', '.devin', '.clinerules', '.cline']);
 /**
  * Folders read for one config file only. Repos often keep a copy of every skill in each tool's
  * folder, and linting all the copies reports each problem several times.
  */
-const CONFIG_ONLY: Record<string, string> = { '.vscode': 'mcp.json', '.gemini': 'settings.json', '.codex': 'config.toml' };
-const INSTRUCTION_NAMES = new Set(['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'AGENTS.override.md', 'GEMINI.md', '.cursorrules', '.windsurfrules']);
+const CONFIG_ONLY = new Map([['.vscode', 'mcp.json'], ['.gemini', 'settings.json'], ['.codex', 'config.toml']]);
+const INSTRUCTION_NAMES = new Set(['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'AGENTS.override.md', 'GEMINI.md', '.cursorrules', '.windsurfrules', '.clinerules']);
 
 export const toPosix = (p: string) => p.split(sep).join('/');
 
@@ -35,6 +35,11 @@ export function classify(path: string, root?: string): FileKind | null {
   if (/(^|\/)\.claude\/commands\/.+\.md$/.test(p)) return 'command';
   if (/(^|\/)\.claude\/rules\/.+\.md$/.test(p)) return 'rule';
   if (/(^|\/)\.cursor\/rules\/.+\.mdc?$/.test(p)) return 'cursor-rule';
+  if (/(^|\/)\.github\/prompts\/.+\.prompt\.md$/.test(p)) return 'copilot-prompt';
+  if (/(^|\/)\.github\/(?:agents\/[^/]+\.agent|chatmodes\/[^/]+\.chatmode)\.md$/.test(p)) return 'copilot-agent';
+  if (/(^|\/)\.(?:windsurf|devin)\/rules\/.+\.md$/.test(p)) return 'windsurf-rule';
+  // Cline reads the files directly inside its rules folder; workflows/, hooks/ and skills/ below it are not rules.
+  if (/(^|\/)(?:\.clinerules|\.cline\/rules)\/[^/]+\.(?:md|markdown|txt)$/.test(p)) return 'cline-rule';
   if (INSTRUCTION_NAMES.has(base)) return 'instructions';
   if (/(^|\/)\.github\/copilot-instructions\.md$/.test(p)) return 'instructions';
   if (/(^|\/)\.github\/instructions\/.+\.instructions\.md$/.test(p)) return 'instructions';
@@ -57,6 +62,13 @@ function isAlwaysLoaded(file: AgentFile): boolean {
       const v = file.frontmatter?.data?.['alwaysApply'];
       return v === true || v === 'true';
     }
+    case 'windsurf-rule':
+      return file.frontmatter?.data?.['trigger'] === 'always_on';
+    case 'cline-rule': {
+      // Cline fails open: a rule without a `paths` list (or with one it can't read) is always active.
+      const d = file.frontmatter?.data ?? {};
+      return d['disabled'] !== true && d['enabled'] !== false && !Array.isArray(d['paths']);
+    }
     default:
       return false;
   }
@@ -77,9 +89,11 @@ function walk(root: string, dir: string, ignore: PathTest[], out: string[], dept
     if (ignore.some((m) => m(rel))) continue;
     if (e.isDirectory()) {
       if (SKIP_DIRS.has(e.name) || FIXTURE_DIRS.has(e.name)) continue;
-      const only = CONFIG_ONLY[e.name];
+      const only = CONFIG_ONLY.get(e.name);
       if (only) {
         if (existsSync(join(root, rel, only)) && !ignore.some((m) => m(`${rel}/${only}`))) out.push(`${rel}/${only}`);
+        // Gemini CLI custom commands, at any depth under .gemini/commands/.
+        if (e.name === '.gemini') walk(root, `${rel}/commands`, ignore, out, depth + 1);
         continue;
       }
       if (e.name.startsWith('.') && !HIDDEN_ALLOWED.has(e.name)) continue;

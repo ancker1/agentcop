@@ -21,7 +21,11 @@
   "activationEvents": [
     "workspaceContains:**/{CLAUDE.md,AGENTS.md,GEMINI.md,SKILL.md,.mcp.json}",
     "workspaceContains:**/.claude/**",
-    "workspaceContains:**/.cursor/rules/**"
+    "workspaceContains:**/.cursor/rules/**",
+    "workspaceContains:**/{.windsurf,.devin}/rules/**",
+    "workspaceContains:**/.clinerules",
+    "workspaceContains:**/.github/{agents,prompts,instructions}/**",
+    "workspaceContains:**/{.gemini,.codex}/**"
   ],
   "contributes": {
     "configuration": {

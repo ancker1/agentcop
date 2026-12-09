@@ -32,6 +32,9 @@ function isBinary(project: Project, dir: string, name: string): boolean {
   return ancestors(dir).some((d) => project.exists(posix.join(d || '.', 'node_modules/.bin', name)));
 }
 
+/** `bun run X`, `npm run SCRIPT`: an all-caps name stands for any script. */
+const PLACEHOLDER = /^[A-Z][A-Z_]*$/;
+
 /** `npm run watch:*` or `npm run test:<name>` names a family of scripts, not one. */
 function isFamily(m: RegExpExecArray): boolean {
   const next = m.input[m.index + m[0].length] ?? '';
@@ -66,7 +69,7 @@ function scriptUses(f: AgentFile): ScriptUse[] {
     const whole = [{ s: text, off: 0 }];
     // Explicit `npm run x` is unambiguous anywhere; bare `pnpm x` only counts inside code ("a pnpm monorepo").
     const codeOnly = codePieces(text, code, spans);
-    add(whole, /\b(npm|pnpm|yarn|bun)\s+run(?:-script)?\s+([A-Za-z0-9@][\w:.@/-]*)/g, (m) => m[1]!, (m) => m[2]!, (m) => !FILE_ARG.test(m[2]!) && !isFamily(m));
+    add(whole, /\b(npm|pnpm|yarn|bun)\s+run(?:-script)?\s+([A-Za-z0-9@][\w:.@/-]*)/g, (m) => m[1]!, (m) => m[2]!, (m) => !FILE_ARG.test(m[2]!) && !isFamily(m) && !PLACEHOLDER.test(m[2]!));
     add(whole, /\bnpm\s+(test|t|start|stop|restart)\b/g, () => 'npm', (m) => (m[1] === 't' ? 'test' : m[1]!));
     add(codeOnly, /(?:^|[\s;&|(])pnpm\s+([a-z][\w:.-]*)/g, () => 'pnpm', (m) => m[1]!, (m) => !PNPM_BUILTINS.has(m[1]!), true);
     add(codeOnly, /(?:^|[\s;&|(])yarn\s+([a-z][\w:.-]*)/g, () => 'yarn', (m) => m[1]!, (m) => !YARN_BUILTINS.has(m[1]!), true);

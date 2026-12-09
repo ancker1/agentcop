@@ -36,9 +36,46 @@ describe('classify', () => {
     ['.claude/commands/ship.md', 'command'],
     ['.claude/rules/style.md', 'rule'],
     ['.cursor/rules/ts.mdc', 'cursor-rule'],
+    ['.github/prompts/review.prompt.md', 'copilot-prompt'],
+    ['.github/agents/planner.agent.md', 'copilot-agent'],
+    ['.github/chatmodes/plan.chatmode.md', 'copilot-agent'],
+    ['.github/agents/README.md', null],
+    ['.windsurf/rules/style.md', 'windsurf-rule'],
+    ['.devin/rules/style.md', 'windsurf-rule'],
+    ['.clinerules', 'instructions'],
+    ['.clinerules/style.md', 'cline-rule'],
+    ['.clinerules/notes.txt', 'cline-rule'],
+    ['.cline/rules/style.md', 'cline-rule'],
+    ['.clinerules/workflows/release.md', null],
     ['README.md', null],
     ['docs/agents/x.md', null],
   ])('%s -> %s', (p, kind) => expect(classify(p)).toBe(kind));
+});
+
+describe('folders of other tools', () => {
+  it('finds Windsurf, Devin, Cline and Copilot files, and Gemini CLI commands at any depth', () => {
+    const r = lint(
+      repo({
+        '.windsurf/rules/a.md': '---\ntrigger: always_on\n---\nUse pnpm.\n',
+        '.devin/rules/b.md': '---\ntrigger: manual\n---\nRelease steps.\n',
+        '.clinerules/c.md': 'Write tests first.\n',
+        '.github/prompts/d.prompt.md': '---\ndescription: Review\n---\nReview the diff.\n',
+        '.github/agents/e.agent.md': '---\ndescription: Plans work\n---\nPlan it.\n',
+        '.gemini/commands/git/commit.toml': 'prompt = "Write a commit message"\n',
+        '.gemini/commands/notes.md': '# not a command\n',
+      }),
+    );
+    expect(r.files.map((f) => `${f.kind} ${f.path}`).sort()).toEqual([
+      'cline-rule .clinerules/c.md',
+      'copilot-agent .github/agents/e.agent.md',
+      'copilot-prompt .github/prompts/d.prompt.md',
+      'windsurf-rule .devin/rules/b.md',
+      'windsurf-rule .windsurf/rules/a.md',
+    ]);
+    expect(r.configs.map((c) => `${c.kind} ${c.path} ${c.baseDir || '.'}`)).toEqual(['gemini-command .gemini/commands/git/commit.toml .']);
+    const always = Object.fromEntries(r.files.map((f) => [f.path, f.alwaysLoaded]));
+    expect(always).toMatchObject({ '.windsurf/rules/a.md': true, '.devin/rules/b.md': false, '.clinerules/c.md': true, '.github/prompts/d.prompt.md': false });
+  });
 });
 
 describe('tool folders read for their config only', () => {
@@ -47,5 +84,20 @@ describe('tool folders read for their config only', () => {
     const r = lint(repo({ '.agents/skills/x/SKILL.md': skill, '.codex/skills/x/SKILL.md': skill, '.gemini/skills/x/SKILL.md': skill, '.codex/config.toml': 'model = "o3"\n', '.gemini/settings.json': '{}', '.vscode/mcp.json': '{"servers":{}}', '.vscode/notes.md': '# x\n' }));
     expect(r.files.map((f) => f.path)).toEqual(['.agents/skills/x/SKILL.md']);
     expect(r.configs.map((c) => c.path).sort()).toEqual(['.codex/config.toml', '.gemini/settings.json', '.vscode/mcp.json']);
+  });
+});
+
+describe('names that are also Object properties (regressions from real repos)', () => {
+  it('walks a folder named constructor (TizenTubeCobalt)', () => {
+    const r = lint(repo({ 'src/constructor/index.js': 'x', 'CLAUDE.md': '# Repo\n\nRun the tests.\n' }));
+    expect(r.files.map((f) => f.path)).toEqual(['CLAUDE.md']);
+  });
+  it('treats keys like constructor and toString as unknown, not as built-in data', () => {
+    const r = lint(repo({ '.claude/settings.json': '{ "toString": 1, "constructor": 2 }\n', '.github/agents/a.agent.md': '---\ndescription: Plans\nconstructor: x\n---\nPlan.\n' }));
+    expect(r.findings.filter((f) => f.ruleId === 'unknown-setting' || f.ruleId === 'unknown-frontmatter-field').map((f) => f.message)).toEqual([
+      expect.stringMatching(/`toString` is not a Claude Code setting/),
+      expect.stringMatching(/`constructor` is not a Claude Code setting/),
+      expect.stringMatching(/Unknown custom agent field `constructor`/),
+    ]);
   });
 });

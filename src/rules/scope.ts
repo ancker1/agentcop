@@ -35,8 +35,9 @@ interface Reading {
 }
 
 interface Scope {
+  tool: 'claude' | 'cursor' | 'copilot' | 'windsurf' | 'cline';
   field: 'paths' | 'globs' | 'applyTo';
-  /** The folder that holds `.claude/`, `.cursor/` or `.github/`. */
+  /** The folder that holds `.claude/`, `.cursor/`, `.github/`, `.windsurf/` or `.clinerules/`. */
   base: string;
   patterns: string[];
 }
@@ -54,10 +55,18 @@ function scopeOf(f: AgentFile): Scope | undefined {
     const i = f.path.lastIndexOf(`${marker}/`);
     return i <= 0 ? '' : f.path.slice(0, i - 1);
   };
-  if (f.kind === 'rule' && d['paths'] !== undefined) return { field: 'paths', base: owner('.claude'), patterns: split(d['paths']) };
-  if (f.kind === 'cursor-rule' && d['globs'] !== undefined) return { field: 'globs', base: owner('.cursor'), patterns: split(d['globs']) };
+  if (f.kind === 'rule' && d['paths'] !== undefined) return { tool: 'claude', field: 'paths', base: owner('.claude'), patterns: split(d['paths']) };
+  if (f.kind === 'cursor-rule' && d['globs'] !== undefined) return { tool: 'cursor', field: 'globs', base: owner('.cursor'), patterns: split(d['globs']) };
   if (/(?:^|\/)\.github\/instructions\/[^/]+\.instructions\.md$/.test(f.path) && d['applyTo'] !== undefined) {
-    return { field: 'applyTo', base: owner('.github'), patterns: split(d['applyTo']) };
+    return { tool: 'copilot', field: 'applyTo', base: owner('.github'), patterns: split(d['applyTo']) };
+  }
+  // Windsurf uses `globs` only when the trigger is `glob`.
+  if (f.kind === 'windsurf-rule' && d['trigger'] === 'glob' && d['globs'] !== undefined) {
+    return { tool: 'windsurf', field: 'globs', base: owner(f.path.includes('.devin/') ? '.devin' : '.windsurf'), patterns: split(d['globs']) };
+  }
+  // Cline reads only a list; anything else makes the rule always active (cline-rule-paths reports that).
+  if (f.kind === 'cline-rule' && Array.isArray(d['paths'])) {
+    return { tool: 'cline', field: 'paths', base: owner(f.path.includes('.cline/rules/') ? '.cline' : '.clinerules'), patterns: split(d['paths']) };
   }
   return undefined;
 }
@@ -68,18 +77,24 @@ function scopeOf(f: AgentFile): Scope | undefined {
  */
 function readingsOf(scope: Scope): Reading[] {
   const bases = scope.base ? [scope.base, ''] : [''];
-  switch (scope.field) {
-    case 'paths': {
+  switch (scope.tool) {
+    case 'claude': {
       // Claude Code: like .gitignore, from the folder that holds `.claude/`. A list whose braces expand
       // past the budget is used unexpanded, and its literal braces match no files.
       const expanded = scope.patterns.filter((p) => p.includes('{')).reduce((n, p) => n + braceExpansions(p), 0);
       return [{ dialect: 'gitignore', base: scope.base, nobrace: expanded > CLAUDE_BRACE_BUDGET }];
     }
-    case 'globs':
+    case 'cursor':
       // Cursor: from the project root (`*.ts` is the top level only). Whether a nested `.cursor/rules`
       // reads from its own folder is not documented, so both count.
       return bases.map((base) => ({ dialect: 'anchored', base }));
-    case 'applyTo':
+    case 'windsurf':
+      // Windsurf does not document how it matches, so accept a match at any depth or from either folder.
+      return [{ dialect: 'vscode', base: '' }, ...bases.map((base): Reading => ({ dialect: 'anchored', base }))];
+    case 'cline':
+      // Cline: picomatch, relative to the workspace root.
+      return bases.map((base) => ({ dialect: 'anchored', base }));
+    case 'copilot':
       // Copilot: VS Code matches at any depth; GitHub.com reads from the repo root.
       return [{ dialect: 'vscode', base: '' }, ...bases.map((base): Reading => ({ dialect: 'anchored', base }))];
   }
@@ -92,7 +107,7 @@ export const scopeMatchesNothing: Rule = {
     severity: 'warn',
     description: 'The `paths`, `globs` or `applyTo` patterns of a rule should match at least one file.',
     rationale:
-      'Claude Code rules (`paths`), Cursor rules (`globs`) and Copilot instructions (`applyTo`) load only when the agent works on a matching file. When no pattern matches a file, often because a folder was renamed or the patterns are written from the wrong folder, the instructions never load, and nothing tells you. Each tool\'s documented matching is used: Claude Code reads `paths` like `.gitignore`, from the folder that holds `.claude/` (`*.md` at any depth, `/*.md` at the top only), and takes braces literally when a list expands to more than 1,000 patterns; Cursor reads `globs` from the project root (`*.ts` is the top level only), and from a nested rule\'s own folder too; Copilot in VS Code matches `applyTo` at any depth, while Copilot on GitHub.com reads it from the repo root, so a pattern that only works in VS Code gets a note. A rule is skipped when any pattern can\'t be checked: exclusions, placeholders, and paths into generated or installed folders such as `dist/` or `node_modules/`.',
+      'Claude Code rules (`paths`), Cursor rules (`globs`), Copilot instructions (`applyTo`), Windsurf rules (`globs`) and Cline rules (`paths`) load only when the agent works on a matching file. When no pattern matches a file, often because a folder was renamed or the patterns are written from the wrong folder, the instructions never load, and nothing tells you. Each tool\'s documented matching is used: Claude Code reads `paths` like `.gitignore`, from the folder that holds `.claude/` (`*.md` at any depth, `/*.md` at the top only), and takes braces literally when a list expands to more than 1,000 patterns; Cursor reads `globs` from the project root (`*.ts` is the top level only), and from a nested rule\'s own folder too; Copilot in VS Code matches `applyTo` at any depth, while Copilot on GitHub.com reads it from the repo root, so a pattern that only works in VS Code gets a note. Windsurf `globs` (used with `trigger: glob`) count when they match at any depth or from the root, as Windsurf does not document its matching, and Cline reads a `paths` list from the workspace root. A rule is skipped when any pattern can\'t be checked: exclusions, placeholders, and paths into generated or installed folders such as `dist/` or `node_modules/`.',
     example: '---\npaths:\n  - "compiler/packages/**/*.ts"\n---\nUse the compiler\'s error helpers.',
   },
   check({ project, report }) {

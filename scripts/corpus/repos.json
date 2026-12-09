@@ -1,0 +1,186 @@
+[
+  {
+    "repo": "anthropics/skills",
+    "commit": "c82f95bc9d46711013adb11f692bcd915f559ce0"
+  },
+  {
+    "repo": "anthropics/claude-code",
+    "commit": "f22c11b67e7ab33cc4efbfb4e9703e0802508e9e"
+  },
+  {
+    "repo": "anthropics/claude-plugins-official",
+    "commit": "9fbb35e82dec6b89f2eaafa7be91e679a32169b8"
+  },
+  {
+    "repo": "withastro/astro",
+    "commit": "a60451a43ef2bc6060b067d9f461ea2bd304f789"
+  },
+  {
+    "repo": "triggerdotdev/trigger.dev",
+    "commit": "6e786bb599579d6052e1d5b5c7f9c7aca2d82728"
+  },
+  {
+    "repo": "n8n-io/n8n",
+    "commit": "68c19ba333c6b561173831e0bea53d7a811e0676"
+  },
+  {
+    "repo": "getsentry/sentry-javascript",
+    "commit": "fb9789847832e01986ebb4182131bf2c4f1477b9"
+  },
+  {
+    "repo": "supabase/supabase-js",
+    "commit": "a50f6002d96c157d54738e5c4e1bfc71c2a4c834"
+  },
+  {
+    "repo": "expo/expo",
+    "commit": "7deed81f9a05875e33dfbac0e9659ff7a9279b61"
+  },
+  {
+    "repo": "lobehub/lobe-chat",
+    "commit": "96910c67a6578f242a256d917d9ebc6b9237df26"
+  },
+  {
+    "repo": "mastra-ai/mastra",
+    "commit": "21cc8d088767b8e1c15fca0890003bcb082cc4c4"
+  },
+  {
+    "repo": "mui/material-ui",
+    "commit": "fe97453178fe86b41eb9cebdf45f83bf2283654f"
+  },
+  {
+    "repo": "remix-run/react-router",
+    "commit": "954972db6b9c329b705e49d0f178470383a45cdf"
+  },
+  {
+    "repo": "PostHog/posthog",
+    "commit": "91bf421c3992a75773e7b2a5194978f76b57fa22"
+  },
+  {
+    "repo": "langgenius/dify",
+    "commit": "f5e61f9361eef6f45174de6213933f1881e4bd3e"
+  },
+  {
+    "repo": "vercel/next.js",
+    "commit": "46c033cb2c37951619da504119372750b0b1e67d"
+  },
+  {
+    "repo": "vercel/ai",
+    "commit": "7a4e9e4ed402eda5b0578917c033f3e00387db7a"
+  },
+  {
+    "repo": "openai/codex",
+    "commit": "c77aa093f23646b643768b3110c11668a48b689e"
+  },
+  {
+    "repo": "google-gemini/gemini-cli",
+    "commit": "4206d46ba172d76456a6ffa2b29e60f3615ea5f7"
+  },
+  {
+    "repo": "cline/cline",
+    "commit": "271201e0432e841a32e04ed4b00ee95d75cf7624"
+  },
+  {
+    "repo": "github/awesome-copilot",
+    "commit": "a79765242d31b158ce279f11a88f7eb155a52aea"
+  },
+  {
+    "repo": "microsoft/vscode",
+    "commit": "d75f86725fbaf99db804d9d7167fbe24f1d57f05"
+  },
+  {
+    "repo": "biomejs/biome",
+    "commit": "c94021cbb2d0038ce8261e6ae3a3c239db193693"
+  },
+  {
+    "repo": "cloudflare/workers-sdk",
+    "commit": "224c67ba0878b2208585ed590757426872aca3b3"
+  },
+  {
+    "repo": "payloadcms/payload",
+    "commit": "cec96c49bd9432243cb75f337ad9c90c0a35c603"
+  },
+  {
+    "repo": "calcom/cal.com",
+    "commit": "ae027bb70e694e2d2c44569f398d6cbcee0389b1"
+  },
+  {
+    "repo": "continuedev/continue",
+    "commit": "5522c6f44ca0ac3528b37244818fbfa39b5af470"
+  },
+  {
+    "repo": "RooCodeInc/Roo-Code",
+    "commit": "b867ec9145750d0ae1ff7f02d35406e9bf2a0b16"
+  },
+  {
+    "repo": "Kilo-Org/kilocode",
+    "commit": "26a3c1c15eb2f3d69690d1b2f157661e4799a13b"
+  },
+  {
+    "repo": "PatrickJS/awesome-cursorrules",
+    "commit": "b044f956f021b6e8877f16781bcfc466a6a120e9"
+  },
+  {
+    "repo": "microsoft/playwright",
+    "commit": "ed3aadffe09393dc4b8d271429f0e2628d508721"
+  },
+  {
+    "repo": "denoland/deno",
+    "commit": "cb3de597439915974e871b95285fd6cda32e8b79"
+  },
+  {
+    "repo": "astral-sh/ruff",
+    "commit": "6d697dd63480e2072b2d5bddbaa56c83d1905427"
+  },
+  {
+    "repo": "pydantic/pydantic-ai",
+    "commit": "7d29564256dd220b55c5a3f1fd755f43dc8b9ee5"
+  },
+  {
+    "repo": "modelcontextprotocol/servers",
+    "commit": "e849e7cd19678b358ec1cd0465a74e122b6443c1"
+  },
+  {
+    "repo": "microsoft/semantic-kernel",
+    "commit": "954afe44d3588ff3da2b82e649fcf7eb6f991dea"
+  },
+  {
+    "repo": "dotnet/aspire",
+    "commit": "c4d04f48157f7ab906b9cd3efa22081096f181f0"
+  },
+  {
+    "repo": "github/github-mcp-server",
+    "commit": "0f01201313c2858dd127010aa04262747054463c"
+  },
+  {
+    "repo": "excalidraw/excalidraw",
+    "commit": "02fbf77ded170d9405ca7c4b94f30c4652d8278a"
+  },
+  {
+    "repo": "tldraw/tldraw",
+    "commit": "e23e2705f19ae32290360e02e54e20cb496dbfa8"
+  },
+  {
+    "repo": "thalysjuvenal/advpl-specialist",
+    "commit": "547fdc5e79d78cea3a78b29ef42989c088e176f8"
+  },
+  {
+    "repo": "doccker/cc-use-exp",
+    "commit": "64470cb5c2b0c86163147d832706f340cf9b1eef"
+  },
+  {
+    "repo": "reisxd/TizenTubeCobalt",
+    "commit": "295b61e59a11716d0e2050a018b0ae7ac2b90c90"
+  },
+  {
+    "repo": "cline/prompts",
+    "commit": "2fc3b77a8fe39553ac424bfc7cdc9883e4a21e1f"
+  },
+  {
+    "repo": "ActiveMemory/ctx",
+    "commit": "31dcc41c32e1ec3c03da1dacbf9d1e03fb454f1a"
+  },
+  {
+    "repo": "nerds-odd-e/doughnut",
+    "commit": "6872613eec4eb9f60bf86e6c9ae99236670c3897"
+  }
+]

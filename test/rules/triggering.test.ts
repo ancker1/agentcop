@@ -96,3 +96,34 @@ describe('skill-description (regressions from real repos)', () => {
     expect(check('skill-description', files)).toHaveLength(1);
   });
 });
+
+describe('windsurf-rule-activation', () => {
+  it('flags a glob rule without globs and a model_decision rule without a description', () => {
+    const f = check('windsurf-rule-activation', { '.windsurf/rules/a.md': skill('trigger: glob', 'Use Vitest.'), '.windsurf/rules/b.md': skill('trigger: model_decision', 'Use the design tokens.') });
+    expect(f.map((x) => x.message)).toEqual([expect.stringMatching(/no `globs`/), expect.stringMatching(/no `description`/)]);
+  });
+  it('notes globs that a non-glob trigger ignores', () => {
+    expect(check('windsurf-rule-activation', { '.windsurf/rules/a.md': skill('trigger: always_on\nglobs: "*.ts"') })[0]!.severity).toBe('info');
+  });
+  it('accepts rules that load', () => {
+    const files = {
+      '.windsurf/rules/a.md': skill('trigger: glob\nglobs: **/*.test.ts', 'Use Vitest.'),
+      '.windsurf/rules/b.md': skill('trigger: model_decision\ndescription: Styling with the design tokens', 'Use tokens.'),
+      '.devin/rules/c.md': skill('trigger: manual', 'Release steps.'),
+    };
+    expect(check('windsurf-rule-activation', files)).toEqual([]);
+  });
+});
+
+describe('cline-rule-paths', () => {
+  it('flags paths written as a string, which Cline ignores', () => {
+    const f = check('cline-rule-paths', { '.clinerules/api.md': skill('paths: "src/api/**"', 'Validate bodies.') });
+    expect(f[0]!.message).toMatch(/only as a list.*- "src\/api\/\*\*"/s);
+  });
+  it('flags an empty list', () => {
+    expect(check('cline-rule-paths', { '.clinerules/api.md': skill('paths: []', 'Validate bodies.') })[0]!.message).toMatch(/never loads/);
+  });
+  it('accepts a list, and rules without paths', () => {
+    expect(check('cline-rule-paths', { '.clinerules/api.md': skill('paths:\n  - "src/api/**"', 'Validate bodies.'), '.clinerules/general.md': 'Write tests first.\n' })).toEqual([]);
+  });
+});

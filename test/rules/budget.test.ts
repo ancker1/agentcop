@@ -115,3 +115,17 @@ describe('always-loaded context', () => {
     expect(r.alwaysLoadedTokens).toBeGreaterThan(400);
   });
 });
+
+describe('file-token-budget (hard limits)', () => {
+  it('reports a Windsurf rule over 12,000 characters', () => {
+    const f = check('file-token-budget', { '.windsurf/rules/big.md': skill('trigger: always_on', `${'Use the shared helpers. '.repeat(520)}\n`) });
+    expect(f[0]!.message).toMatch(/Windsurf limits a workspace rule file to 12,000/);
+  });
+  it('reports a custom agent prompt over 30,000 characters', () => {
+    const f = check('file-token-budget', { '.github/agents/a.agent.md': skill('description: Plans', `${'Plan carefully. '.repeat(2000)}\n`) });
+    expect(f[0]!.message).toMatch(/30,000/);
+  });
+  it('accepts a Windsurf rule under the limit', () => {
+    expect(check('file-token-budget', { '.windsurf/rules/ok.md': skill('trigger: always_on', 'Use pnpm.\n') })).toEqual([]);
+  });
+});

@@ -1,0 +1,18 @@
+name: upstream
+# Checks the lists in src/data/vendors.ts (tools, hook events, frontmatter fields, settings keys)
+# against the Claude Code docs and the Codex and Gemini CLI schemas. Run it by hand from the
+# Actions tab; it fails when a list differs, and the job summary says what changed.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Compare vendor data with upstream
+        run: node scripts/check-upstream.ts

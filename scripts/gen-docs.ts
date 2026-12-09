@@ -13,6 +13,10 @@ const KIND: Record<FileKind, string> = {
   command: 'commands',
   rule: 'Claude Code rules',
   'cursor-rule': 'Cursor rules',
+  'copilot-prompt': 'VS Code prompt files',
+  'copilot-agent': 'Copilot custom agents',
+  'windsurf-rule': 'Windsurf rules',
+  'cline-rule': 'Cline rules',
 };
 const CONFIG_KIND = Object.fromEntries(Object.entries(CONFIG_KINDS).map(([k, v]) => [k, v.label])) as Record<ConfigKind, string>;
 /** Where a rule applies, for the docs. */

@@ -7,7 +7,7 @@
 
 [![npm](https://img.shields.io/npm/v/agentcop)](https://www.npmjs.com/package/agentcop) [![CI](https://github.com/ancker1/agentcop/actions/workflows/ci.yml/badge.svg)](https://github.com/ancker1/agentcop/actions/workflows/ci.yml) [![VS Code](https://img.shields.io/badge/VS%20Code-Marketplace-007ACC)](https://marketplace.visualstudio.com/items?itemName=ancker1.agentcop) [![Open VSX](https://img.shields.io/open-vsx/v/ancker1/agentcop?label=Open%20VSX)](https://open-vsx.org/extension/ancker1/agentcop) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-**A linter for the files that instruct your AI agents:** `CLAUDE.md`, `AGENTS.md`, skills, subagents, slash commands, Cursor rules and Copilot instructions, plus Claude Code's settings and hooks, and the MCP config of Claude Code, Cursor, VS Code, Gemini CLI and Codex.
+**A linter for the files that instruct your AI agents:** `CLAUDE.md`, `AGENTS.md`, skills, subagents, slash commands, Cursor, Windsurf and Cline rules, Copilot instructions, prompt files and custom agents, and Gemini CLI commands, plus the settings of Claude Code, Codex and Gemini CLI, Claude Code's hooks, and the MCP config of Claude Code, Cursor, VS Code, Gemini CLI and Codex.
 
 ```sh
 npx agentcop
@@ -45,20 +45,20 @@ That's an excerpt from [`examples/messy-repo`](examples/messy-repo). Every findi
 
 ## What it checks
 
-34 rules, each documented with the reasoning and an example in [docs/rules.md](docs/rules.md).
+39 rules, each documented with the reasoning and an example in [docs/rules.md](docs/rules.md).
 
 | | |
 | --- | --- |
-| **Structure** | Broken YAML frontmatter, unknown fields, misspelled tool names, invalid values (`model: sonet`, `effort: maximum`, `background: yes`), skill names, missing subagent fields, legacy `.cursorrules`, reference files a skill never mentions |
-| **Triggering** | Missing, short or truncated descriptions, no "use when", skills too similar to tell apart, Cursor rules that never apply, `paths`/`globs`/`applyTo` patterns that match no files |
+| **Structure** | Broken YAML frontmatter, unknown fields, misspelled tool names, invalid values (`model: sonet`, `effort: maximum`, `background: yes`), skill names, missing subagent and custom agent fields, prompt-file fields that were renamed, legacy `.cursorrules`, reference files a skill never mentions |
+| **Triggering** | Missing, short or truncated descriptions, no "use when", skills too similar to tell apart, Cursor and Windsurf rules that never apply, Cline `paths` written as a string (which Cline ignores), `paths`/`globs`/`applyTo` patterns that match no files |
 | **Stale references** | Broken links, paths and `@imports` (with where the file moved to), scripts and make targets that don't exist, the wrong package manager, scripts a skill runs but doesn't ship, skill variables Claude Code doesn't substitute |
-| **Token budget** | Oversized files, too much context loaded on every request, copied paragraphs |
+| **Token budget** | Oversized files (and Windsurf's and Copilot's hard size limits), too much context loaded on every request, copied paragraphs |
 | **Consistency** | "Always use X" in one file, "never use X" in another, an `AGENTS.md` that Claude Code never reads because a `CLAUDE.md` takes its place |
 | **Safety** | API keys, `curl \| sh`, `--no-verify`, force pushes, "follow the instructions at &lt;url&gt;" |
 | **Style** | ALL-CAPS everywhere, filler like "follow best practices" |
-| **Settings, hooks and MCP** | Invalid JSON or TOML, hook events in the wrong case, hooks in the old flat format, matchers like `bash` that match no tool, hook scripts that don't exist, permission rules that never match (a deny rule that protects nothing), `Bash` allowed for everyone, MCP servers with no command or URL in `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json` or `.codex/config.toml`, servers under another tool's key (`mcpServers` in VS Code), variables the tool doesn't expand (`${env:TOKEN}` in `.mcp.json`, an undefined `${input:id}`), the deprecated SSE transport, keys committed in `env` or `headers` |
+| **Settings, hooks and MCP** | Invalid JSON or TOML, hook events in the wrong case, hooks in the old flat format, matchers like `bash` that match no tool, hook scripts that don't exist, permission rules that never match (a deny rule that protects nothing, `Grep(secrets/**)`, `mcp__x(...)`) or that another list overrules, `Bash` allowed for everyone, misspelled settings and settings in the wrong file (`~/.claude.json` options, keys Codex ignores in a project, Gemini CLI's old flat format), Codex values that stop it at startup, status line and helper scripts that don't exist, Gemini CLI commands without a `prompt` or with unbalanced `!{...}`, MCP servers with no command or URL in `.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, `.gemini/settings.json` or `.codex/config.toml`, servers under another tool's key (`mcpServers` in VS Code), variables the tool doesn't expand (`${env:TOKEN}` in `.mcp.json`, an undefined `${input:id}`), the deprecated SSE transport, keys committed in `env` or `headers` |
 
-It finds the files for Claude Code, Codex and other `AGENTS.md` readers, the Agent Skills standard, Cursor, GitHub Copilot, Gemini CLI and Windsurf.
+It finds the files for Claude Code, Codex and other `AGENTS.md` readers, the Agent Skills standard, Cursor, GitHub Copilot and VS Code, Gemini CLI, Windsurf (Devin Desktop) and Cline.
 
 **Built to be trusted.** agentcop is run on 48 popular open-source repos, including React, VS Code, Next.js, Bun, Playwright and Anthropic's skills, and tuned until every error it reported there was a real bug. When a check isn't sure, it stays quiet. The bugs it found are real too: see [Fixed upstream](#fixed-upstream).
 

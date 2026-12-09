@@ -71,6 +71,8 @@ export function alwaysLoadedContext(project: Project): { total: number; parts: L
   };
   for (const f of project.files) {
     if (!f.alwaysLoaded || seen.has(f.path)) continue;
+    // Windsurf and Cline load their own rules, not the other tools' files, so their rules aren't added to this total.
+    if (f.kind === 'windsurf-rule' || f.kind === 'cline-rule') continue;
     seen.add(f.path);
     parts.push({ path: f.path, tokens: estimateTokens(f.body) });
     visitImports(f, 1);

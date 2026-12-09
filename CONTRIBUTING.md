@@ -42,8 +42,9 @@ node src/cli.ts examples/messy-repo   # try it without building
    ```
 
 2. Register it in `src/rules/index.ts`.
-3. Add tests in `test/rules.test.ts`: at least one case that triggers it and one realistic case that must not.
+3. Add tests in `test/rules/<topic>.test.ts`: at least one case that triggers it and one realistic case that must not.
 4. Run `npm run docs` to regenerate `docs/rules.md`.
+5. Run `node scripts/corpus.ts` to see every finding the change adds or removes on the corpus of real repos (see below).
 
 Guidelines for rules:
 
@@ -53,6 +54,14 @@ Guidelines for rules:
 - **Fixes must be safe.** Only offer `fix` when the replacement is certainly what the author meant.
 - Use `proseLines(f)` to skip code blocks, and `stripInlineCode()` when inline code should not count.
 - Skills, subagents and commands outside `.claude/` are portable; use `isRepoSpecific(f)` before checking them against this repo's files or scripts.
+
+## Checking against real repos
+
+`node scripts/corpus.ts` clones the repos in `scripts/corpus/repos.json`, each pinned to a commit, into `~/.cache/agentcop-corpus` (or `--dir`, or `$AGENTCOP_CORPUS_DIR`), lints them, and compares the findings with `scripts/corpus/baseline.tsv`. It prints every finding that is new or gone and exits 1 if there are any. Read each one: a new finding is a bug found or a false positive, a finding that went away is a fix or a lost true positive. When the difference is right, run it again with `--update` and commit the baseline with the change. `--only owner/repo` lints a few repos; `--bump` moves every pin to the repo's current default branch.
+
+## Keeping vendor data current
+
+`src/data/vendors.ts` lists what each tool accepts. `node scripts/check-upstream.ts` compares those lists with the Claude Code docs and the Codex and Gemini CLI schemas and source, and reports what changed upstream. The `upstream` workflow runs it; start it from the Actions tab. After updating the lists, update the "Last verified" line.
 
 ## Releasing
 
